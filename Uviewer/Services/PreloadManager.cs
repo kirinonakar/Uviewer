@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Graphics.Canvas;
@@ -14,12 +15,14 @@ namespace Uviewer.Services
         private readonly ImageCacheManager _imageCache;
         private readonly DispatcherQueue _dispatcherQueue;
         internal const int ImagePreloadCount = 5;
+        private const int DirectionalImagePreloadCount = 8;
+        private const int MaxConcurrentImagePreloads = 3;
         private const int PdfCacheKeepRange = 20;
 
         private CancellationTokenSource? _preloadCts;
         private ImagePreloadRequest? _imageRequest;
         private Task? _imagePreloadTask;
-        private (ImageEntry Entry, int Generation, Task Load)? _activeImagePreload;
+        private Dictionary<ImageEntry, Task> _activeImagePreloads = new();
         private PdfPreloadRequest? _pdfRequest;
         private Task? _pdfPreloadTask;
 
@@ -45,8 +48,7 @@ namespace Uviewer.Services
         public void CancelAll()
         {
             _imageRequest = null;
-            _imagePreloadTask = null;
-            _activeImagePreload = null;
+            _activeImagePreloads = new();
             _pdfRequest = null;
             _pdfPreloadTask = null;
             _preloadCts?.Cancel();
@@ -94,10 +96,10 @@ namespace Uviewer.Services
 
         internal Task WaitForImagePreloadAsync(ImageEntry entry, CancellationToken token)
         {
-            if (_activeImagePreload is { } preload &&
-                ReferenceEquals(preload.Entry, entry) && preload.Generation == _imageCache.Generation)
+            if (_imageRequest?.Generation == _imageCache.Generation &&
+                _activeImagePreloads.TryGetValue(entry, out var load))
             {
-                return preload.Load.WaitAsync(token);
+                return load.WaitAsync(token);
             }
 
             return Task.CompletedTask;
@@ -113,6 +115,8 @@ namespace Uviewer.Services
             {
                 CancelAll();
                 _preloadCts = new CancellationTokenSource();
+                // The replacement worker awaits the old decodes before taking new slots.
+                _imagePreloadTask = null;
             }
 
             // Keep useful work in flight while the desired window moves.
@@ -124,6 +128,8 @@ namespace Uviewer.Services
 
         private async Task RunImagePreloadAsync(CancellationToken token, Task? previousTask)
         {
+            // Each document owns its pending tasks, including while a canceled decode finishes.
+            var active = _activeImagePreloads;
             await Task.Yield();
             if (previousTask is { IsCompleted: false }) await previousTask;
 
@@ -143,23 +149,23 @@ namespace Uviewer.Services
                         firstIndex, lastIndex, request.CurrentBitmap, request.LeftBitmap, request.RightBitmap);
                 }
 
-                int index = FindImagePreloadIndex(request, attempted);
-                if (index < 0) return;
+                while (active.Count < MaxConcurrentImagePreloads)
+                {
+                    int index = FindImagePreloadIndex(request, attempted);
+                    if (index < 0) break;
+                    var entry = request.Entries[index];
+                    // Capture the canvas and options on the UI thread. Archive I/O
+                    // and native decoding already run asynchronously.
+                    active.Add(entry, LoadImagePreviewAsync(request, entry, index, token));
+                }
 
-                var entry = request.Entries[index];
-                // Decode one speculative image at a time and share it with a
-                // foreground turn that reaches this page before it finishes.
-                var load = Task.Run(() => LoadImagePreviewAsync(request, entry, index, token));
-                _activeImagePreload = (entry, request.Generation, load);
-                try
-                {
-                    await load;
-                }
-                finally
-                {
-                    if (_activeImagePreload?.Load == load) _activeImagePreload = null;
-                }
+                if (active.Count == 0) return;
+                await Task.WhenAny(active.Values);
+                foreach (var entry in active.Where(pair => pair.Value.IsCompleted).Select(pair => pair.Key).ToArray())
+                    active.Remove(entry);
             }
+            await Task.WhenAll(active.Values);
+            active.Clear();
         }
 
         private int FindImagePreloadIndex(ImagePreloadRequest request, HashSet<int> attempted)
@@ -167,13 +173,15 @@ namespace Uviewer.Services
             foreach (bool forward in new[] { request.PrioritizeNext, !request.PrioritizeNext })
             {
                 int index = request.CurrentIndex;
-                for (int distance = 0; distance < ImagePreloadCount; distance++)
+                int count = forward == request.PrioritizeNext ? DirectionalImagePreloadCount : ImagePreloadCount;
+                for (int distance = 0; distance < count; distance++)
                 {
                     int next = FileExplorerService.GetNextImageIndex(request.Entries, index, 1, forward);
                     if (next == index) break;
                     index = next;
 
                     if (attempted.Add(index) &&
+                        !_activeImagePreloads.ContainsKey(request.Entries[index]) &&
                         !_imageCache.ShouldSkipPreload(index, false, request.Zoom, request.RequireSharpening) &&
                         _imageCache.TryMarkForLoading(index, request.Generation))
                     {

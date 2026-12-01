@@ -12,8 +12,8 @@ namespace Uviewer.Services
 {
     public class KeyboardShortcutService : IKeyboardShortcutService
     {
-        private static readonly TimeSpan ImageRepeatInterval = TimeSpan.FromMilliseconds(170);
-        private static readonly TimeSpan MinimumImageDisplayTime = TimeSpan.FromMilliseconds(100);
+        private static readonly TimeSpan ImageRepeatInterval = TimeSpan.FromMilliseconds(100);
+        private static readonly TimeSpan MinimumImageDisplayTime = TimeSpan.FromMilliseconds(50);
         private readonly ShortcutRouter _router;
         private readonly KeyboardShortcutFeatureController _featureController;
         private ImagePageKeyPress? _imagePageKeyPress;
