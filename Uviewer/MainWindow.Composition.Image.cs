@@ -56,6 +56,7 @@ namespace Uviewer
                         FastNavigationService = window._fastNavigationService,
                         ResetFastNavigationAsync = window._imageViewerController.ResetFastNavigationAsync,
                         UpdateFastNavigationUi = window._imageViewerController.UpdateFastNavigationUI,
+                        IsImageDisplayPending = () => window._imageViewerController.IsImageDisplayPending,
                         DisplayCurrentImageAsync = window._imageViewerController.DisplayCurrentImageAsync,
                         SaveCurrentPositionAsync = () => window._bookmarkInteractionController.AddCurrentRecentAsync(true),
                         ShouldPreloadAfterNavigate = () => window._archiveSession.CurrentArchive != null || window._pdfDocumentController.HasOpenDocument,

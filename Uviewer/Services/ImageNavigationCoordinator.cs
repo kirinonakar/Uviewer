@@ -16,6 +16,7 @@ namespace Uviewer.Services
         public FastNavigationService FastNavigationService { get; init; } = null!;
         public Func<CancellationToken, Task> ResetFastNavigationAsync { get; init; } = null!;
         public Action UpdateFastNavigationUi { get; init; } = null!;
+        public Func<bool> IsImageDisplayPending { get; init; } = null!;
         public Func<bool, Task> DisplayCurrentImageAsync { get; init; } = null!;
         public Func<Task> SaveCurrentPositionAsync { get; init; } = null!;
         public Func<bool> ShouldPreloadAfterNavigate { get; init; } = null!;
@@ -73,6 +74,11 @@ namespace Uviewer.Services
         private async Task NavigateAsync(bool forward, bool isManualClick)
         {
             if (_handlers.FastNavigationService.IsNavigationSuspended) return;
+
+            // A new page request cancels the in-flight display. Ignore repeats
+            // during a normal image load so holding a key cannot skip that page.
+            if (!isManualClick && !_handlers.FastNavigationService.Enabled && _handlers.IsImageDisplayPending()) return;
+
             _handlers.SetScrollDirection(forward ? 1 : -1);
 
             var entries = _handlers.GetImageEntries();
@@ -96,8 +102,6 @@ namespace Uviewer.Services
 
             if (canNavigate)
             {
-                // Without fast navigation, accept repeated input only at the
-                // fastest rate that would stay below the fast-navigation threshold.
                 if (!isManualClick && !_handlers.FastNavigationService.TryBeginNormalNavigation()) return;
 
                 int version = ++_navigationVersion;
