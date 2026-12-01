@@ -90,6 +90,9 @@ namespace Uviewer.Services
             _favoritesController = favoritesController ?? throw new ArgumentNullException(nameof(favoritesController));
             _host = host ?? throw new ArgumentNullException(nameof(host));
             _windowHandle = windowHandle;
+            _host.FileGridView.ContainerContentChanging += (_, args) =>
+                _explorerController.UpdateThumbnailContainer(args.ItemContainer,
+                    args.InRecycleQueue ? null : args.Item as FileItem);
             _explorerController.ItemsChanged += (_, _) =>
             {
                 UpdateFilterStatus();

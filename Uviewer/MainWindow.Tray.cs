@@ -63,7 +63,7 @@ namespace Uviewer
                 && !_isWindowCloseCommitted
                 && !IsTrayOwner())
             {
-                _shutdownCoordinator.RequestClose(Close);
+                _ = ExitApplicationAsync(closeOtherInstances: false);
             }
         }
 
@@ -111,6 +111,7 @@ namespace Uviewer
                 _trayDocumentReleaseTask = ReleaseDocumentAfterHidingToTrayAsync(savePositionTask);
                 _trayMemoryReclaimCts = new CancellationTokenSource();
                 _ = ReclaimTrayMemoryAfterIdleAsync(_trayDocumentReleaseTask, _trayMemoryReclaimCts.Token);
+                DocumentMemoryReclaimer.TrimTrayWorkingSetIfNeeded(enteringTray: true);
                 return true;
             }
             catch (Exception ex)
@@ -188,6 +189,9 @@ namespace Uviewer
             try
             {
                 await _explorerDocumentReleaseService.ReleaseCurrentDocumentAsync();
+                // Closing a document can touch pages after the window was first hidden.
+                if (_trayMemoryReclaimCts != null)
+                    DocumentMemoryReclaimer.TrimTrayWorkingSetIfNeeded();
             }
             catch (Exception ex)
             {
@@ -202,6 +206,8 @@ namespace Uviewer
                 await Task.Delay(TrayMemoryReclaimDelay, cancellationToken);
                 await releaseTask.WaitAsync(cancellationToken);
                 await _explorerDocumentReleaseService.ReclaimTrayMemoryAsync(cancellationToken);
+                cancellationToken.ThrowIfCancellationRequested();
+                DocumentMemoryReclaimer.TrimTrayWorkingSetIfNeeded();
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { }
             catch (Exception ex)
@@ -277,6 +283,8 @@ namespace Uviewer
                 {
                     if (_isWindowClosing) return;
                     UpdateTrayIconVisibility();
+                    if (_isHiddenToTray && _trayMemoryReclaimCts != null)
+                        DocumentMemoryReclaimer.TrimTrayWorkingSetIfNeeded();
                 };
                 _multiInstanceTimer.Start();
             }

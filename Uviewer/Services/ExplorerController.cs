@@ -1,4 +1,5 @@
 using Microsoft.UI.Dispatching;
+using Microsoft.UI.Xaml.Controls.Primitives;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -16,6 +17,8 @@ namespace Uviewer.Services
         private readonly DispatcherQueue _dispatcher;
         private const int DescendantSearchDelayMs = 250;
         private CancellationTokenSource? _descendantSearchCts;
+        private readonly Dictionary<SelectorItem, FileItem> _thumbnailContainers = new();
+        private bool _thumbnailRefreshQueued;
         private bool _thumbnailsSuspended;
         private int _folderLoadVersion;
         private bool _isFolderLoading;
@@ -101,6 +104,8 @@ namespace Uviewer.Services
         public void SetViewMode(bool isGrid)
         {
             _state.IsGridView = isGrid;
+            if (isGrid) StartThumbnailLoading();
+            else _state.CancelThumbnailLoading();
         }
 
         private async Task LoadFolderCoreAsync(
@@ -239,12 +244,33 @@ namespace Uviewer.Services
             }
         }
 
+        internal void UpdateThumbnailContainer(SelectorItem container, FileItem? item)
+        {
+            if (_thumbnailContainers.TryGetValue(container, out var previous))
+            {
+                if (ReferenceEquals(previous, item)) return;
+                _thumbnailContainers.Remove(container);
+                _state.CancelThumbnailLoading();
+                previous.Thumbnail = null;
+            }
+
+            if (item != null) _thumbnailContainers[container] = item;
+            StartThumbnailLoading();
+        }
+
         private void StartThumbnailLoading()
         {
-            if (_thumbnailsSuspended || _isFolderLoading) return;
+            if (!_state.IsGridView || _thumbnailsSuspended || _isFolderLoading || _thumbnailRefreshQueued) return;
 
-            var token = _state.RestartThumbnailLoading();
-            _ = LoadThumbnailsAsync(token);
+            // A layout pass can recycle and prepare many tiles before the dispatcher yields.
+            _thumbnailRefreshQueued = _dispatcher.TryEnqueue(DispatcherQueuePriority.Low, () =>
+            {
+                _thumbnailRefreshQueued = false;
+                if (!_state.IsGridView || _thumbnailsSuspended || _isFolderLoading || _thumbnailContainers.Count == 0) return;
+
+                _ = _thumbnailService.LoadThumbnailsAsync(_thumbnailContainers.Values.Distinct().ToArray(),
+                    _dispatcher, _state.RestartThumbnailLoading(), ThumbnailDecodePixelWidth, ShowFolderThumbnails);
+            });
         }
 
         public void RefreshThumbnails(bool clearExisting)
@@ -252,16 +278,6 @@ namespace Uviewer.Services
             _state.CancelThumbnailLoading();
             _state.ClearThumbnails(includeFiles: clearExisting);
             StartThumbnailLoading();
-        }
-
-        private Task LoadThumbnailsAsync(CancellationToken token)
-        {
-            return _thumbnailService.LoadThumbnailsAsync(
-                _state.Items.ToArray(),
-                _dispatcher,
-                token,
-                ThumbnailDecodePixelWidth,
-                ShowFolderThumbnails);
         }
     }
 }
