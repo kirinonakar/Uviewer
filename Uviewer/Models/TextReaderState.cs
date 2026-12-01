@@ -94,7 +94,7 @@ namespace Uviewer.Models
             FilePath = null;
             ArchiveEntryKey = null;
             Content = string.Empty;
-            Lines.Clear();
+            Lines = new();
             TotalLineCountInSource = 0;
             LinesFullyLoaded = false;
             ResetRecentSaveLine();

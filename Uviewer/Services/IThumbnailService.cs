@@ -8,6 +8,8 @@ namespace Uviewer.Services
 {
     public interface IThumbnailService
     {
+        void ClearMemoryCache();
+
         Task LoadThumbnailsAsync(
             IEnumerable<FileItem> items,
             DispatcherQueue dispatcher,

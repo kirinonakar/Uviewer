@@ -16,6 +16,9 @@ namespace Uviewer.Services
         private readonly DispatcherQueue _dispatcher;
         private const int DescendantSearchDelayMs = 250;
         private CancellationTokenSource? _descendantSearchCts;
+        private bool _thumbnailsSuspended;
+        private int _folderLoadVersion;
+        private bool _isFolderLoading;
 
         public int ThumbnailDecodePixelWidth { get; set; } = 200;
         public bool ShowFolderThumbnails { get; set; }
@@ -50,6 +53,23 @@ namespace Uviewer.Services
             _descendantSearchCts = null;
         }
 
+        internal void SuspendForTray()
+        {
+            _thumbnailsSuspended = true;
+            CancelFilterSearch();
+            _state.CancelThumbnailLoading();
+            _thumbnailService.ClearMemoryCache();
+            _state.ClearThumbnails(includeFiles: true);
+        }
+
+        internal void ResumeFromTray()
+        {
+            if (!_thumbnailsSuspended) return;
+
+            _thumbnailsSuspended = false;
+            StartThumbnailLoading();
+        }
+
         public ExplorerController(
             ExplorerState state,
             IThumbnailService thumbnailService,
@@ -66,9 +86,11 @@ namespace Uviewer.Services
             Action<Exception> onLoadError,
             Action? onItemsLoaded = null)
         {
+            int loadVersion = ++_folderLoadVersion;
+            _isFolderLoading = true;
             _state.CurrentPath = path;
             onPathChanged(path);
-            _ = LoadFolderCoreAsync(path, onLoadError, onItemsLoaded);
+            _ = LoadFolderCoreAsync(path, loadVersion, onLoadError, onItemsLoaded);
         }
 
         public void SetSortMode(ExplorerSortMode sortMode)
@@ -83,6 +105,7 @@ namespace Uviewer.Services
 
         private async Task LoadFolderCoreAsync(
             string path,
+            int loadVersion,
             Action<Exception> onLoadError,
             Action? onItemsLoaded)
         {
@@ -94,6 +117,9 @@ namespace Uviewer.Services
 
                 _dispatcher.TryEnqueue(() =>
                 {
+                    if (loadVersion != _folderLoadVersion) return;
+
+                    _isFolderLoading = false;
                     if (_state.CurrentPath != path) return;
 
                     _state.ReplaceItems(newItems);
@@ -104,7 +130,16 @@ namespace Uviewer.Services
             }
             catch (Exception ex)
             {
-                _dispatcher.TryEnqueue(() => onLoadError(ex));
+                _dispatcher.TryEnqueue(() =>
+                {
+                    if (loadVersion != _folderLoadVersion) return;
+
+                    _isFolderLoading = false;
+                    if (_state.CurrentPath != path) return;
+
+                    onLoadError(ex);
+                    StartThumbnailLoading();
+                });
             }
         }
 
@@ -114,10 +149,8 @@ namespace Uviewer.Services
         /// </summary>
         private void RestartDescendantSearch()
         {
-            _descendantSearchCts?.Cancel();
-            _descendantSearchCts = null;
-
-            if (!_state.IsFilterActive) return;
+            CancelFilterSearch();
+            if (_thumbnailsSuspended || !_state.IsFilterActive) return;
 
             var filterText = _state.FilterText;
             var kind = _state.FilterKind;
@@ -208,6 +241,8 @@ namespace Uviewer.Services
 
         private void StartThumbnailLoading()
         {
+            if (_thumbnailsSuspended || _isFolderLoading) return;
+
             var token = _state.RestartThumbnailLoading();
             _ = LoadThumbnailsAsync(token);
         }
@@ -215,14 +250,7 @@ namespace Uviewer.Services
         public void RefreshThumbnails(bool clearExisting)
         {
             _state.CancelThumbnailLoading();
-            foreach (var item in _state.AllItems.Concat(_state.Items).Distinct())
-            {
-                if (clearExisting || (item.IsDirectory && !item.IsParentDirectory))
-                {
-                    item.Thumbnail = null;
-                    item.IsThumbnailLoading = false;
-                }
-            }
+            _state.ClearThumbnails(includeFiles: clearExisting);
             StartThumbnailLoading();
         }
 

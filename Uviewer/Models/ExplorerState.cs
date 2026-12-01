@@ -126,6 +126,17 @@ namespace Uviewer.Models
         private bool MatchesFilter(FileItem item)
             => FileExplorerService.MatchesFilter(item, FilterText, FilterKind);
 
+        internal void ClearThumbnails(bool includeFiles)
+        {
+            foreach (var item in _allItems.Concat(_descendantItems))
+            {
+                if (includeFiles || (item.IsDirectory && !item.IsParentDirectory))
+                {
+                    item.Thumbnail = null;
+                }
+            }
+        }
+
         public CancellationToken RestartThumbnailLoading()
         {
             CancelThumbnailLoading();

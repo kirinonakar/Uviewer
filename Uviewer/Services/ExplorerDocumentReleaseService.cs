@@ -1,5 +1,6 @@
 using System;
 using System.Diagnostics;
+using System.Threading;
 using System.Threading.Tasks;
 
 namespace Uviewer.Services
@@ -40,9 +41,10 @@ namespace Uviewer.Services
             }
 
             await ReleaseCurrentDocumentAsync();
+            await DocumentMemoryReclaimer.CollectAsync();
         }
 
-        public async Task ReleaseCurrentDocumentAsync(bool reduceMemory = false)
+        public async Task ReleaseCurrentDocumentAsync()
         {
             RunStep("cancel extraction", _handlers.CancelExtraction);
             RunStep("cancel image loading", _handlers.CancelImageLoading);
@@ -55,15 +57,14 @@ namespace Uviewer.Services
             RunStep("close text", _handlers.CloseCurrentText);
 
             ResetViewerAfterExplorerOperation();
+        }
 
-            await DocumentMemoryReclaimer.CollectAsync(reduceMemory);
-
-            if (reduceMemory)
-            {
-                // Finalized WinRT PDF objects can release native graphics resources
-                // too, so trim only after their finalizers have completed.
-                RunStep("trim image device resources", _handlers.TrimImageDeviceResources);
-            }
+        public async Task ReclaimTrayMemoryAsync(CancellationToken cancellationToken)
+        {
+            await DocumentMemoryReclaimer.CollectAsync(reduceMemory: true, cancellationToken: cancellationToken);
+            cancellationToken.ThrowIfCancellationRequested();
+            // Finalized WinRT PDF objects can release native graphics resources too.
+            RunStep("trim image device resources", _handlers.TrimImageDeviceResources);
         }
 
         public void ResetViewerAfterExplorerOperation()

@@ -138,9 +138,10 @@ namespace Uviewer
 
         public async Task HandleNewInstanceFile(string? filePath)
         {
+            if (!string.IsNullOrEmpty(filePath)) _instanceFileOpenRequests++;
             try
             {
-                await RestoreFromTrayAsync();
+                if (!await RestoreFromTrayAsync()) return;
 
                 if (!string.IsNullOrEmpty(filePath))
                 {
@@ -150,6 +151,14 @@ namespace Uviewer
             catch (Exception ex)
             {
                 System.Diagnostics.Debug.WriteLine($"Error handling new instance file: {ex.Message}");
+            }
+            finally
+            {
+                if (!string.IsNullOrEmpty(filePath))
+                {
+                    _instanceFileOpenRequests--;
+                    QueueExplorerThumbnailResume();
+                }
             }
         }
 
@@ -167,10 +176,7 @@ namespace Uviewer
 
         private void LoadExplorerFolderInBackground(string folderPath)
         {
-            _ = Task.Run(() =>
-            {
-                DispatcherQueue.TryEnqueue(() => _explorerSidebarController.LoadFolder(folderPath));
-            });
+            DispatcherQueue.TryEnqueue(() => _explorerSidebarController.LoadFolder(folderPath));
         }
 
         public MainWindow(string? launchFilePath = null)
@@ -213,6 +219,8 @@ namespace Uviewer
         {
             DispatcherQueue.TryEnqueue(() =>
             {
+                if (_isHiddenToTray || _isWindowClosing) return;
+
                 NotificationText.Text = message;
                 NotificationIcon.Glyph = icon;
 

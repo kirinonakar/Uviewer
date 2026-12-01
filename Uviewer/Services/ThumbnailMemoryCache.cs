@@ -46,6 +46,16 @@ namespace Uviewer.Services
             }
         }
 
+        public void Clear()
+        {
+            lock (_gate)
+            {
+                _entries.Clear();
+                _recent.Clear();
+                _bytes = 0;
+            }
+        }
+
         private void Remove(LinkedListNode<Entry> node)
         {
             _entries.Remove(node.Value.Key);

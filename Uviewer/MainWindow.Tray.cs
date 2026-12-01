@@ -1,10 +1,9 @@
+using Microsoft.UI.Dispatching;
 using Microsoft.UI.Windowing;
-using Microsoft.UI.Xaml.Controls;
 using System;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.IO;
-using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using Uviewer.Services;
 
@@ -12,7 +11,10 @@ namespace Uviewer
 {
     public sealed partial class MainWindow
     {
+        private static readonly TimeSpan TrayMemoryReclaimDelay = TimeSpan.FromSeconds(4);
         private Task _trayDocumentReleaseTask = Task.CompletedTask;
+        private CancellationTokenSource? _trayMemoryReclaimCts;
+        private int _instanceFileOpenRequests;
 
         private void InitializeTrayIcon()
         {
@@ -68,6 +70,7 @@ namespace Uviewer
         private bool TryHideToTray()
         {
             if (!_keepInTray || _trayExitRequested || _isWindowClosing) return false;
+            if (_isHiddenToTray) return true;
 
             bool cursorTrackingSuspended = false;
             try
@@ -96,10 +99,18 @@ namespace Uviewer
 
                 AppWindow.Hide();
                 _isHiddenToTray = true;
+                _explorerController.SuspendForTray();
+                _overlayManager?.StopAll();
+                _imageViewportNavigationService.StopSmoothZoom();
+                _documentReaderController.StopVerticalResizeTimer();
+                _notificationTimer?.Stop();
+                NotificationOverlay.Visibility = Microsoft.UI.Xaml.Visibility.Collapsed;
                 RefreshMultiInstanceState();
                 _explorerSidebarController.ClearFilter(focusInput: false);
                 _explorerSidebarController.ClearSelection();
                 _trayDocumentReleaseTask = ReleaseDocumentAfterHidingToTrayAsync(savePositionTask);
+                _trayMemoryReclaimCts = new CancellationTokenSource();
+                _ = ReclaimTrayMemoryAfterIdleAsync(_trayDocumentReleaseTask, _trayMemoryReclaimCts.Token);
                 return true;
             }
             catch (Exception ex)
@@ -119,11 +130,13 @@ namespace Uviewer
             _ = RestoreFromTrayAsync();
         }
 
-        private async Task RestoreFromTrayAsync()
+        private async Task<bool> RestoreFromTrayAsync()
         {
+            CancelTrayMemoryReclaim();
             await _trayDocumentReleaseTask;
-            if (_trayExitRequested || _isWindowClosing) return;
+            if (_trayExitRequested || _isWindowClosing) return false;
 
+            bool wasHidden = _isHiddenToTray;
             AppWindow.Show();
             _isHiddenToTray = false;
             RefreshMultiInstanceState();
@@ -134,7 +147,23 @@ namespace Uviewer
             }
 
             Activate();
-            _windowShellController.EndExternalPointerInteraction();
+            if (wasHidden)
+            {
+                _windowShellController.EndExternalPointerInteraction();
+                QueueExplorerThumbnailResume();
+            }
+            return true;
+        }
+
+        private void QueueExplorerThumbnailResume()
+        {
+            if (_instanceFileOpenRequests != 0) return;
+
+            DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, () =>
+            {
+                if (_instanceFileOpenRequests == 0 && !_isHiddenToTray && !_isWindowClosing && !_trayExitRequested)
+                    _explorerController.ResumeFromTray();
+            });
         }
 
         private async Task SavePositionBeforeHidingToTrayAsync()
@@ -158,12 +187,34 @@ namespace Uviewer
 
             try
             {
-                await _explorerDocumentReleaseService.ReleaseCurrentDocumentAsync(reduceMemory: true);
+                await _explorerDocumentReleaseService.ReleaseCurrentDocumentAsync();
             }
             catch (Exception ex)
             {
                 System.Diagnostics.Debug.WriteLine($"Error releasing document after hiding to tray: {ex.Message}");
             }
+        }
+
+        private async Task ReclaimTrayMemoryAfterIdleAsync(Task releaseTask, CancellationToken cancellationToken)
+        {
+            try
+            {
+                await Task.Delay(TrayMemoryReclaimDelay, cancellationToken);
+                await releaseTask.WaitAsync(cancellationToken);
+                await _explorerDocumentReleaseService.ReclaimTrayMemoryAsync(cancellationToken);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"Error reclaiming tray memory: {ex.Message}");
+            }
+        }
+
+        private void CancelTrayMemoryReclaim()
+        {
+            _trayMemoryReclaimCts?.Cancel();
+            _trayMemoryReclaimCts?.Dispose();
+            _trayMemoryReclaimCts = null;
         }
 
         private void ExitFromTray()
@@ -184,6 +235,7 @@ namespace Uviewer
             // When already hidden, this keeps the bounds saved immediately before hiding.
             SaveWindowSettingsForShutdown();
             _trayExitRequested = true;
+            CancelTrayMemoryReclaim();
 
             // 트레이에서 종료하면 함께 실행 중인 다른 창도 정리합니다.
             if (closeOtherInstances)
@@ -199,6 +251,7 @@ namespace Uviewer
 
         private void DisposeTrayIcon()
         {
+            CancelTrayMemoryReclaim();
             _trayIconService?.Dispose();
             _trayIconService = null;
         }
@@ -348,8 +401,7 @@ namespace Uviewer
         {
             try
             {
-                await RestoreFromTrayAsync();
-                BringWindowToForeground();
+                if (await RestoreFromTrayAsync()) BringWindowToForeground();
             }
             catch (Exception ex)
             {

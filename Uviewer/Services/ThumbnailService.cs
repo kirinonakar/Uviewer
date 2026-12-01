@@ -23,6 +23,8 @@ namespace Uviewer.Services
         private readonly ConcurrentDictionary<string, FolderCover> _folderCovers = new(StringComparer.OrdinalIgnoreCase);
         private sealed record FolderCover(long ModifiedTicks, string? ImagePath);
 
+        public void ClearMemoryCache() => _memoryCache.Clear();
+
         public async Task LoadThumbnailsAsync(
             IEnumerable<FileItem> items,
             DispatcherQueue dispatcher,
@@ -32,13 +34,13 @@ namespace Uviewer.Services
         {
             try
             {
+                token.ThrowIfCancellationRequested();
                 decodePixelWidth = Math.Clamp(decodePixelWidth, 128, 512);
 
-                // Filter items that actually need loading
-                var itemList = items.Where(i => i.Thumbnail == null && 
-                                              !i.IsThumbnailLoading && 
+                // The controller cancels the previous batch before starting a new one.
+                var itemList = items.Where(i => i.Thumbnail == null && !i.IsWebDav &&
                                               (i.IsImage || i.IsArchive || i.IsEpub ||
-                                               (includeFolderThumbnails && i.IsDirectory && !i.IsParentDirectory && !i.IsDrive && !i.IsWebDav))).ToList();
+                                               (includeFolderThumbnails && i.IsDirectory && !i.IsParentDirectory && !i.IsDrive))).ToList();
 
                 if (itemList.Count == 0) return;
 
@@ -52,7 +54,6 @@ namespace Uviewer.Services
                 {
                     if (ct.IsCancellationRequested) return;
 
-                    item.IsThumbnailLoading = true;
                     try
                     {
                         await LoadItemThumbnailAsync(item, dispatcher, ct, decodePixelWidth);
@@ -61,10 +62,6 @@ namespace Uviewer.Services
                     catch (Exception ex)
                     {
                         System.Diagnostics.Debug.WriteLine($"Failed to load thumbnail for {item.Name}: {ex.Message}");
-                    }
-                    finally
-                    {
-                        item.IsThumbnailLoading = false;
                     }
                 });
             }
@@ -117,7 +114,7 @@ namespace Uviewer.Services
 
             var tcs = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
             using var registration = ct.Register(() => tcs.TrySetCanceled(ct));
-            bool enqueued = dispatcher.TryEnqueue(DispatcherQueuePriority.Normal, () =>
+            bool enqueued = dispatcher.TryEnqueue(DispatcherQueuePriority.Low, () =>
             {
                 try
                 {
@@ -147,6 +144,7 @@ namespace Uviewer.Services
                         .OrderBy(e => e.FileName, NaturalSortComparer.Default)
                         .FirstOrDefault();
                     if (entry == null) return;
+                    ct.ThrowIfCancellationRequested();
                     entry.Extract(image);
                 }
                 else
@@ -157,6 +155,7 @@ namespace Uviewer.Services
                         .OrderBy(e => e.Key, NaturalSortComparer.Default)
                         .FirstOrDefault();
                     if (entry == null) return;
+                    ct.ThrowIfCancellationRequested();
                     using var entryStream = entry.OpenEntryStream();
                     await entryStream.CopyToAsync(image, ct);
                 }
@@ -187,7 +186,7 @@ namespace Uviewer.Services
         {
             var tcs = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
             using var registration = ct.Register(() => tcs.TrySetCanceled(ct));
-            bool enqueued = dispatcher.TryEnqueue(DispatcherQueuePriority.Normal, async () =>
+            bool enqueued = dispatcher.TryEnqueue(DispatcherQueuePriority.Low, async () =>
             {
                 try
                 {
@@ -197,9 +196,10 @@ namespace Uviewer.Services
                     using var source = stream.AsRandomAccessStream();
                     var bitmap = new BitmapImage { DecodePixelWidth = decodePixelWidth };
                     await bitmap.SetSourceAsync(source);
+                    // Both cache updates and tray suspension run on this dispatcher.
+                    ct.ThrowIfCancellationRequested();
                     if (cacheKey != null)
                         _memoryCache.Add(cacheKey, bitmap, Math.Max(1L, (long)bitmap.PixelWidth * bitmap.PixelHeight * 4));
-                    ct.ThrowIfCancellationRequested();
                     item.Thumbnail = bitmap;
                     tcs.TrySetResult(true);
                 }
@@ -225,10 +225,10 @@ namespace Uviewer.Services
             FileItem item, string sourcePath, DispatcherQueue dispatcher, CancellationToken ct,
             int decodePixelWidth, string? cacheKey)
         {
-            var file = await StorageFile.GetFileFromPathAsync(sourcePath);
+            var file = await StorageFile.GetFileFromPathAsync(sourcePath).AsTask(ct);
             using var thumbnail = await file.GetThumbnailAsync(
                 Windows.Storage.FileProperties.ThumbnailMode.SingleItem,
-                (uint)decodePixelWidth);
+                (uint)decodePixelWidth).AsTask(ct);
             if (thumbnail != null)
                 await SetThumbnailFromStreamAsync(item, dispatcher, ct, decodePixelWidth, thumbnail, sourcePath, cacheKey);
         }

@@ -556,6 +556,11 @@ namespace Uviewer
 
         internal void CloseCurrentText()
         {
+            _textReaderState.CancelPageCalculation();
+            _aozoraPageCalcCts?.Cancel();
+            if (TextItemsRepeater != null) TextItemsRepeater.ItemsSource = null;
+            _progressiveTextItems = null;
+            _markdownScrollLayout = null;
             _textReaderState.ClearDocument();
             _aozoraBlocks.Clear();
             _aozoraParseGeneration++;
