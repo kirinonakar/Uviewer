@@ -217,6 +217,15 @@ namespace Uviewer.Services
         {
             _host.SwitchToImageMode();
 
+            bool IsCurrentEntry() => !token.IsCancellationRequested &&
+                _host.CurrentIndex == expectedIndex &&
+                expectedIndex >= 0 &&
+                expectedIndex < _host.ImageEntries.Count &&
+                ReferenceEquals(_host.ImageEntries[expectedIndex], entry);
+
+            await _host.PreloadManager.WaitForImagePreloadAsync(entry, token);
+            if (!IsCurrentEntry()) return;
+
             bool canSideBySide = await _host.ImageDoublePageDecisionService.ShouldUseSideBySideAsync(
                 _host.ImageEntries,
                 expectedIndex,
@@ -231,14 +240,7 @@ namespace Uviewer.Services
                 LoadBitmapForPreloadAsync,
                 token);
 
-            if (token.IsCancellationRequested ||
-                _host.CurrentIndex != expectedIndex ||
-                expectedIndex < 0 ||
-                expectedIndex >= _host.ImageEntries.Count ||
-                !ReferenceEquals(_host.ImageEntries[expectedIndex], entry))
-            {
-                return;
-            }
+            if (!IsCurrentEntry()) return;
 
             _host.IsCurrentViewSideBySide = canSideBySide;
 

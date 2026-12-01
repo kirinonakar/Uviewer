@@ -173,6 +173,7 @@ namespace Uviewer
                         var keyboardActions = new KeyboardShortcutActionsAdapter(window);
                         fe.PreviewKeyDown += async (s, e) =>
                             await window._keyboardShortcutService.HandlePreviewKeyDownAsync(s, e, keyboardActions);
+                        fe.PreviewKeyUp += (_, e) => window._keyboardShortcutService.HandlePreviewKeyUp(e);
                         fe.KeyDown += async (s, e) =>
                             await window._keyboardShortcutService.HandleKeyDownAsync(s, e, keyboardActions);
                     }
@@ -197,7 +198,11 @@ namespace Uviewer
 
                     window.Activated += (s, e) =>
                     {
-                        if (e.WindowActivationState != WindowActivationState.Deactivated)
+                        if (e.WindowActivationState == WindowActivationState.Deactivated)
+                        {
+                            window._keyboardShortcutService.StopImagePageRepeat();
+                        }
+                        else
                         {
                             window.RootGrid.Focus(FocusState.Programmatic);
                         }
@@ -205,6 +210,7 @@ namespace Uviewer
 
                     window.Closed += async (s, e) =>
                     {
+                        window._keyboardShortcutService.StopImagePageRepeat();
                         window.DisposeHdrDisplayState();
                         window._imageSwapChainRenderer.Dispose();
                         window._windowShellController.Dispose();

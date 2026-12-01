@@ -2,6 +2,8 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
+using System;
+using System.Diagnostics;
 using System.Threading.Tasks;
 using Windows.System;
 using Windows.UI.Core;
@@ -10,8 +12,16 @@ namespace Uviewer.Services
 {
     public class KeyboardShortcutService : IKeyboardShortcutService
     {
+        private static readonly TimeSpan ImageRepeatInterval = TimeSpan.FromMilliseconds(170);
+        private static readonly TimeSpan MinimumImageDisplayTime = TimeSpan.FromMilliseconds(100);
         private readonly ShortcutRouter _router;
         private readonly KeyboardShortcutFeatureController _featureController;
+        private ImagePageKeyPress? _imagePageKeyPress;
+
+        private sealed record ImagePageKeyPress(VirtualKey Key, object Scope, Task FirstTurn)
+        {
+            public bool IsRepeating { get; set; }
+        }
 
         public KeyboardShortcutService()
             : this(new ShortcutRouter(), new KeyboardShortcutFeatureController())
@@ -26,6 +36,9 @@ namespace Uviewer.Services
 
         public async Task HandlePreviewKeyDownAsync(object sender, KeyRoutedEventArgs e, IKeyboardShortcutActions actions)
         {
+            bool isRepeat = e.KeyStatus.WasKeyDown;
+            if (!isRepeat) StopImagePageRepeat();
+
             if (actions.HandleDeleteDialogKey(e.Key))
             {
                 e.Handled = true;
@@ -34,6 +47,7 @@ namespace Uviewer.Services
 
             if (IsTextInput(e.OriginalSource))
             {
+                if (_imagePageKeyPress?.Key == e.Key) StopImagePageRepeat();
                 return;
             }
 
@@ -45,7 +59,59 @@ namespace Uviewer.Services
             }
 
             e.Handled = true;
+            if (route.Command == AppCommand.NavigateDocumentPage && actions.ImagePageRepeatScope is { } scope)
+            {
+                if (!isRepeat)
+                {
+                    var firstTurn = actions.NavigateDocumentPageAsync(route.Direction);
+                    _imagePageKeyPress = new ImagePageKeyPress(e.Key, scope, firstTurn);
+                    await firstTurn;
+                }
+                else if (_imagePageKeyPress is { IsRepeating: false } press &&
+                    press.Key == e.Key && ReferenceEquals(press.Scope, scope))
+                {
+                    await RepeatImagePageAsync(press, route.Direction, actions);
+                }
+                return;
+            }
+
             await _featureController.ExecuteAsync(route, actions);
+        }
+
+        public void HandlePreviewKeyUp(KeyRoutedEventArgs e)
+        {
+            if (_imagePageKeyPress?.Key == e.Key) StopImagePageRepeat();
+        }
+
+        public void StopImagePageRepeat() => _imagePageKeyPress = null;
+
+        private async Task RepeatImagePageAsync(ImagePageKeyPress press, int direction, IKeyboardShortcutActions actions)
+        {
+            // Let Windows decide when a tap becomes a hold, then pace page turns independently.
+            press.IsRepeating = true;
+            try
+            {
+                bool firstTurnIsPending = !press.FirstTurn.IsCompleted;
+                await press.FirstTurn;
+                if (firstTurnIsPending) await Task.Delay(MinimumImageDisplayTime);
+
+                while (ReferenceEquals(_imagePageKeyPress, press) &&
+                    ReferenceEquals(press.Scope, actions.ImagePageRepeatScope) && IsKeyDown(press.Key))
+                {
+                    long started = Stopwatch.GetTimestamp();
+                    await actions.NavigateDocumentPageAsync(direction);
+                    var delay = ImageRepeatInterval - Stopwatch.GetElapsedTime(started);
+                    await Task.Delay(delay > MinimumImageDisplayTime ? delay : MinimumImageDisplayTime);
+                }
+            }
+            catch (Exception ex)
+            {
+                StartupDiagnostics.Record("Repeating image page shortcut", ex);
+            }
+            finally
+            {
+                if (ReferenceEquals(_imagePageKeyPress, press)) StopImagePageRepeat();
+            }
         }
 
         public async Task HandleKeyDownAsync(object sender, KeyRoutedEventArgs e, IKeyboardShortcutActions actions)
@@ -82,9 +148,11 @@ namespace Uviewer.Services
             return false;
         }
 
-        private static bool IsCtrlPressed()
+        private static bool IsCtrlPressed() => IsKeyDown(VirtualKey.Control);
+
+        private static bool IsKeyDown(VirtualKey key)
         {
-            return Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Control)
+            return Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(key)
                 .HasFlag(CoreVirtualKeyStates.Down);
         }
 

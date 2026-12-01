@@ -172,6 +172,22 @@ namespace Uviewer
             }
 
             public int ImageEntriesCount => _window._imageViewerState.Entries.Count;
+            public object? ImagePageRepeatScope
+            {
+                get
+                {
+                    if (_window._fastNavigationService.Enabled || _window._fastNavigationService.IsNavigationSuspended ||
+                        _window._isWindowClosing || _window._isHiddenToTray || ImageEntriesCount == 0 ||
+                        IsEpubMode || IsTextMode || IsVerticalMode || HasPdfDocument || IsColorPickerOpen ||
+                        IsAboutDialogActive || IsDeleteDialogOpen || IsTextOptionsDialogOpen ||
+                        IsToolbarCustomizationDialogOpen || IsSearchOverlayOpen)
+                    {
+                        return null;
+                    }
+
+                    return _window._imageViewerState.Entries;
+                }
+            }
             public bool HasPdfDocument => _window._currentPdfDocument != null;
             public bool IsAboutDialogActive => _window._aboutDialog != null;
             public bool IsDeleteDialogOpen => _window._explorerItemOperationController.IsDeleteDialogOpen;

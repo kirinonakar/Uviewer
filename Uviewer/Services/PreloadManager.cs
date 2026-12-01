@@ -17,8 +17,17 @@ namespace Uviewer.Services
         private const int PdfCacheKeepRange = 20;
 
         private CancellationTokenSource? _preloadCts;
+        private ImagePreloadRequest? _imageRequest;
+        private Task? _imagePreloadTask;
+        private (ImageEntry Entry, int Generation, Task Load)? _activeImagePreload;
         private PdfPreloadRequest? _pdfRequest;
         private Task? _pdfPreloadTask;
+
+        private sealed record ImagePreloadRequest(
+            int CurrentIndex, List<ImageEntry> Entries, double Zoom, int Generation,
+            CanvasBitmap? CurrentBitmap, CanvasBitmap? LeftBitmap, CanvasBitmap? RightBitmap,
+            Func<ImageEntry, CancellationToken, Task<CanvasBitmap?>> Load,
+            Action Invalidate, bool PrioritizeNext, bool RequireSharpening);
 
         private sealed record PdfPreloadRequest(
             int CurrentIndex, List<ImageEntry> Entries, double Zoom, int Generation,
@@ -35,6 +44,9 @@ namespace Uviewer.Services
         // 기존 프리로드 작업 취소
         public void CancelAll()
         {
+            _imageRequest = null;
+            _imagePreloadTask = null;
+            _activeImagePreload = null;
             _pdfRequest = null;
             _pdfPreloadTask = null;
             _preloadCts?.Cancel();
@@ -67,94 +79,137 @@ namespace Uviewer.Services
                     return;
                 }
 
-                CancelAll();
-
-                _preloadCts = new CancellationTokenSource();
-                var token = _preloadCts.Token;
-                int generation = _imageCache.Generation;
-
-                if (token.IsCancellationRequested || entries == null || entries.Count == 0) return;
-
-                var tasks = new List<Task>();
-                int nextIndex = currentIndex;
-                int previousIndex = currentIndex;
-
-                for (int d = 0; d < ImagePreloadCount; d++)
-                {
-                    if (token.IsCancellationRequested) break;
-
-                    int next = FileExplorerService.GetNextImageIndex(entries, nextIndex, 1, isNext: true);
-                    int previous = FileExplorerService.GetNextImageIndex(entries, previousIndex, 1, isNext: false);
-                    if (next == nextIndex && previous == previousIndex) break;
-
-                    int[] targets = prioritizeNext
-                        ? new[] { next, previous }
-                        : new[] { previous, next };
-
-                    foreach (int index in targets)
-                    {
-                        if (index == nextIndex || index == previousIndex) continue;
-
-                        if (_imageCache.ShouldSkipPreload(index, false, zoomLevel, requireSharpening)) continue;
-                        if (!_imageCache.TryMarkForLoading(index, generation)) continue;
-
-                        var entry = entries[index];
-                        var capturedIndex = index;
-
-                        tasks.Add(Task.Run(async () =>
-                        {
-                            try
-                            {
-                                if (token.IsCancellationRequested) return;
-
-                                // MainWindow에서 전달받은 디코딩 콜백 실행
-                                CanvasBitmap? bitmap = await loadBitmapFunc(entry, token);
-
-                                if (token.IsCancellationRequested)
-                                {
-                                    _imageCache.ReleaseBitmapIfUncached(bitmap);
-                                    return;
-                                }
-
-                                if (bitmap != null)
-                                {
-                                    if (!_imageCache.UpdateCache(capturedIndex, bitmap, false, zoomLevel,
-                                        currentBitmap, generation, token)) return;
-
-                                    _dispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, () =>
-                                    {
-                                        if (!token.IsCancellationRequested && generation == _imageCache.Generation)
-                                            invalidateCanvasAction();
-                                    });
-                                }
-                            }
-                            catch { }
-                            finally
-                            {
-                                _imageCache.UnmarkLoading(capturedIndex, generation);
-                            }
-                        })); // Run finally even if cancellation preceded scheduling.
-                    }
-
-                    nextIndex = next;
-                    previousIndex = previous;
-                }
-
-                await Task.WhenAll(tasks);
-
-                if (!token.IsCancellationRequested && generation == _imageCache.Generation)
-                {
-                    int keepCount = ImagePreloadCount * 2;
-                    int firstIndex = FileExplorerService.GetNextImageIndex(entries, currentIndex, keepCount, isNext: false);
-                    int lastIndex = FileExplorerService.GetNextImageIndex(entries, currentIndex, keepCount, isNext: true);
-                    _imageCache.CleanupOldPreloadedImages(firstIndex, lastIndex, currentBitmap, leftBitmap, rightBitmap);
-                }
+                await StartImagePreloadAsync(new ImagePreloadRequest(
+                    currentIndex, entries, zoomLevel, _imageCache.Generation,
+                    currentBitmap, leftBitmap, rightBitmap, loadBitmapFunc,
+                    invalidateCanvasAction, prioritizeNext, requireSharpening));
             }
             catch (OperationCanceledException) { }
             catch (ObjectDisposedException) { }
             catch (Exception ex)
             {
                 System.Diagnostics.Debug.WriteLine($"Preload error: {ex.Message}");
+            }
+        }
+
+        internal Task WaitForImagePreloadAsync(ImageEntry entry, CancellationToken token)
+        {
+            if (_activeImagePreload is { } preload &&
+                ReferenceEquals(preload.Entry, entry) && preload.Generation == _imageCache.Generation)
+            {
+                return preload.Load.WaitAsync(token);
+            }
+
+            return Task.CompletedTask;
+        }
+
+        private Task StartImagePreloadAsync(ImagePreloadRequest request)
+        {
+            var previousTask = _imagePreloadTask;
+            if (_imageRequest == null ||
+                !ReferenceEquals(_imageRequest.Entries, request.Entries) ||
+                _imageRequest.Generation != request.Generation ||
+                _imageRequest.RequireSharpening != request.RequireSharpening)
+            {
+                CancelAll();
+                _preloadCts = new CancellationTokenSource();
+            }
+
+            // Keep useful work in flight while the desired window moves.
+            _imageRequest = request;
+            return _imagePreloadTask is { IsCompleted: false }
+                ? _imagePreloadTask
+                : _imagePreloadTask = RunImagePreloadAsync(_preloadCts!.Token, previousTask);
+        }
+
+        private async Task RunImagePreloadAsync(CancellationToken token, Task? previousTask)
+        {
+            await Task.Yield();
+            if (previousTask is { IsCompleted: false }) await previousTask;
+
+            var attempted = new HashSet<int>();
+            ImagePreloadRequest? previousRequest = null;
+            while (!token.IsCancellationRequested &&
+                _imageRequest is { } request && request.Generation == _imageCache.Generation)
+            {
+                if (!ReferenceEquals(request, previousRequest))
+                {
+                    attempted.Clear();
+                    previousRequest = request;
+                    int keepCount = ImagePreloadCount * 2;
+                    int firstIndex = FileExplorerService.GetNextImageIndex(request.Entries, request.CurrentIndex, keepCount, false);
+                    int lastIndex = FileExplorerService.GetNextImageIndex(request.Entries, request.CurrentIndex, keepCount, true);
+                    _imageCache.CleanupOldPreloadedImages(
+                        firstIndex, lastIndex, request.CurrentBitmap, request.LeftBitmap, request.RightBitmap);
+                }
+
+                int index = FindImagePreloadIndex(request, attempted);
+                if (index < 0) return;
+
+                var entry = request.Entries[index];
+                // Decode one speculative image at a time and share it with a
+                // foreground turn that reaches this page before it finishes.
+                var load = Task.Run(() => LoadImagePreviewAsync(request, entry, index, token));
+                _activeImagePreload = (entry, request.Generation, load);
+                try
+                {
+                    await load;
+                }
+                finally
+                {
+                    if (_activeImagePreload?.Load == load) _activeImagePreload = null;
+                }
+            }
+        }
+
+        private int FindImagePreloadIndex(ImagePreloadRequest request, HashSet<int> attempted)
+        {
+            foreach (bool forward in new[] { request.PrioritizeNext, !request.PrioritizeNext })
+            {
+                int index = request.CurrentIndex;
+                for (int distance = 0; distance < ImagePreloadCount; distance++)
+                {
+                    int next = FileExplorerService.GetNextImageIndex(request.Entries, index, 1, forward);
+                    if (next == index) break;
+                    index = next;
+
+                    if (attempted.Add(index) &&
+                        !_imageCache.ShouldSkipPreload(index, false, request.Zoom, request.RequireSharpening) &&
+                        _imageCache.TryMarkForLoading(index, request.Generation))
+                    {
+                        return index;
+                    }
+                }
+            }
+
+            return -1;
+        }
+
+        private async Task LoadImagePreviewAsync(
+            ImagePreloadRequest request, ImageEntry entry, int index, CancellationToken token)
+        {
+            try
+            {
+                token.ThrowIfCancellationRequested();
+                var bitmap = await request.Load(entry, token);
+                if (bitmap != null && _imageCache.UpdateCache(index, bitmap, false, request.Zoom,
+                    request.CurrentBitmap, request.Generation, token, preserveExisting: true))
+                {
+                    _dispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, () =>
+                    {
+                        if (!token.IsCancellationRequested && request.Generation == _imageCache.Generation)
+                            request.Invalidate();
+                    });
+                }
+            }
+            catch (OperationCanceledException) { }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"Image preload error: {ex.Message}");
+            }
+            finally
+            {
+                _imageCache.UnmarkLoading(index, request.Generation);
             }
         }
 

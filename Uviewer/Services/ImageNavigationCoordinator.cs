@@ -66,9 +66,8 @@ namespace Uviewer.Services
             _handlers.SetCurrentIndex(targetIndex);
             await _handlers.DisplayCurrentImageAsync(false);
             if (!IsCurrentNavigation()) return;
-            await _handlers.SaveCurrentPositionAsync();
-            if (!IsCurrentNavigation()) return;
             if (_handlers.ShouldPreloadAfterNavigate()) _handlers.StartPreload(forward);
+            await _handlers.SaveCurrentPositionAsync();
         }
 
         private async Task NavigateAsync(bool forward, bool isManualClick)
@@ -126,13 +125,14 @@ namespace Uviewer.Services
 
                 await _handlers.DisplayCurrentImageAsync(true);
                 if (!IsCurrentNavigation()) return;
-                await _handlers.SaveCurrentPositionAsync();
-                if (!IsCurrentNavigation()) return;
 
                 if (_handlers.ShouldPreloadAfterNavigate())
                 {
                     _handlers.StartPreload(forward);
                 }
+
+                await _handlers.SaveCurrentPositionAsync();
+                if (!IsCurrentNavigation()) return;
             }
             else if (forward && entries.Count > 0 && _handlers.IsArchiveOpen())
             {

@@ -16,6 +16,7 @@ namespace Uviewer.Services
         int EpubSpineCount { get; }
         int CurrentImageIndex { get; set; }
         int ImageEntriesCount { get; }
+        object? ImagePageRepeatScope { get; }
         bool HasPdfDocument { get; }
         bool IsAboutDialogActive { get; }
         bool IsDeleteDialogOpen { get; }
