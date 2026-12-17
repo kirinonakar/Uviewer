@@ -32,7 +32,9 @@ internal static class MarkdownDocumentParser
             .UseEmphasisExtras()
             .UseMathematics()
             // A closing math delimiter is punctuation; allow **$...$**입니다.
-            .UseCjkFriendlyEmphasis();
+            .UseCjkFriendlyEmphasis()
+            // Keep single line breaks visible (e.g. OCR TOC lists) instead of collapsing them into spaces.
+            .UseSoftlineBreakAsHardlineBreak();
         // Accept TeX delimiters adjacent to Korean prose as well as whitespace.
         builder.Extensions.Add(new ReaderMathExtension());
         return builder.Build();
