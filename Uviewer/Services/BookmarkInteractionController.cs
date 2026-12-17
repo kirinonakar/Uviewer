@@ -81,7 +81,7 @@ namespace Uviewer.Services
             catch (Exception ex)
             {
                 Debug.WriteLine($"Error adding to favorites: {ex.Message}");
-                Debug.WriteLine($"Stack trace: {ex.StackTrace}");
+                _handlers.ShowNotification(ex.Message, "\uE783", "Red");
             }
         }
 
@@ -186,7 +186,7 @@ namespace Uviewer.Services
             catch (Exception ex)
             {
                 Debug.WriteLine($"Error removing favorite: {ex.Message}");
-                Debug.WriteLine($"Stack trace: {ex.StackTrace}");
+                _handlers.ShowNotification(ex.Message, "\uE783", "Red");
             }
         }
 

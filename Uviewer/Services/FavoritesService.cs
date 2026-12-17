@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.IO;
 using System.Linq;
+using System.Text.Json;
+using System.Threading;
 using System.Threading.Tasks;
 using Uviewer.Models;
 
@@ -18,121 +20,182 @@ namespace Uviewer.Services
 
     public class FavoritesService
     {
-        private ObservableCollection<FavoriteItem> _favorites = new();
-        public ReadOnlyObservableCollection<FavoriteItem> Favorites { get; }
+        private readonly ObservableCollection<FavoriteItem> _favorites = new();
+        private readonly SemaphoreSlim _gate = new(1, 1);
+        private readonly string _path;
 
+        public ReadOnlyObservableCollection<FavoriteItem> Favorites { get; }
         public event EventHandler? FavoritesUpdated;
 
-        private const string FavoritesFilePath = "favorites.json";
-        private string GetFavoritesFilePath() => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Uviewer", FavoritesFilePath);
-
-        public FavoritesService()
+        public FavoritesService() : this(Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Uviewer", "favorites.json"))
         {
+        }
+
+        internal FavoritesService(string path)
+        {
+            _path = path;
             Favorites = new ReadOnlyObservableCollection<FavoriteItem>(_favorites);
         }
 
-        public async Task LoadFavoritesAsync()
+        public Task LoadFavoritesAsync() => ApplyAsync(null);
+
+        // Every edit is committed immediately. Never write a stale window snapshot at shutdown.
+        public async Task WaitForPendingWritesAsync()
         {
+            await _gate.WaitAsync();
+            _gate.Release();
+        }
+
+        private async Task<FavoriteSaveResult> ApplyAsync(Func<List<FavoriteItem>, FavoriteSaveResult>? edit)
+        {
+            await _gate.WaitAsync();
             try
             {
-                var favoritesFile = GetFavoritesFilePath();
-                var favoritesDir = Path.GetDirectoryName(favoritesFile);
+                var (items, result) = await Task.Run(() => ReadAndCommit(edit));
+                _favorites.Clear();
+                foreach (var item in items)
+                    _favorites.Add(item);
 
-                if (!string.IsNullOrEmpty(favoritesDir) && !Directory.Exists(favoritesDir))
-                {
-                    Directory.CreateDirectory(favoritesDir);
-                }
-
-                if (File.Exists(favoritesFile))
-                {
-                    var json = await File.ReadAllTextAsync(favoritesFile);
-                    var favorites = System.Text.Json.JsonSerializer.Deserialize(json, typeof(List<FavoriteItem>), FavoritesContext.Default);
-                    if (favorites != null)
-                    {
-                        _favorites.Clear();
-                        foreach (var fav in (List<FavoriteItem>)favorites)
-                        {
-                            _favorites.Add(fav);
-                        }
-                    }
-                }
+                if (result != FavoriteSaveResult.Unchanged)
+                    FavoritesUpdated?.Invoke(this, EventArgs.Empty);
+                return result;
             }
-            catch (Exception ex)
+            finally
             {
-                System.Diagnostics.Debug.WriteLine($"Error loading favorites: {ex.Message}");
+                _gate.Release();
             }
         }
 
-        public async Task SaveFavoritesAsync()
+        private (List<FavoriteItem>, FavoriteSaveResult) ReadAndCommit(
+            Func<List<FavoriteItem>, FavoriteSaveResult>? edit)
         {
-            try
-            {
-                var favoritesFile = GetFavoritesFilePath();
-                var favoritesDir = Path.GetDirectoryName(favoritesFile);
+            Directory.CreateDirectory(Path.GetDirectoryName(_path)!);
+            // Lock a separate file because replacing the JSON changes its file handle.
+            using var fileLock = RetryFileAccess(() =>
+                File.Open(_path + ".lock", FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None));
+            var items = RetryFileAccess(ReadLatest);
+            var result = edit?.Invoke(items) ?? FavoriteSaveResult.Unchanged;
+            if (result != FavoriteSaveResult.Unchanged)
+                WriteAtomically(items, keepPrevious: true);
+            return (items, result);
+        }
 
-                if (!string.IsNullOrEmpty(favoritesDir) && !Directory.Exists(favoritesDir))
+        private static T RetryFileAccess<T>(Func<T> operation)
+        {
+            for (int attempt = 0; ; attempt++)
+            {
+                try
                 {
-                    Directory.CreateDirectory(favoritesDir);
+                    return operation();
                 }
-
-                var json = System.Text.Json.JsonSerializer.Serialize(_favorites.ToList(), typeof(List<FavoriteItem>), FavoritesContext.Default);
-                await File.WriteAllTextAsync(favoritesFile, json);
-            }
-            catch (Exception ex)
-            {
-                System.Diagnostics.Debug.WriteLine($"Error saving favorites: {ex.Message}");
+                // Windows may report access denied while a file is pending deletion.
+                catch (UnauthorizedAccessException) when (attempt < 8)
+                {
+                    Thread.Sleep(25);
+                }
+                catch (IOException ex) when ((ex.HResult & 0xffff) == 32 && attempt < 100)
+                {
+                    Thread.Sleep(25);
+                }
             }
         }
 
-        public async Task<FavoriteSaveResult> AddOrUpdateFavoriteAsync(FavoriteItem favorite, bool isManualSave)
+        private List<FavoriteItem> ReadLatest()
         {
-            string normPath = favorite.Path.Replace('\\', '/').TrimEnd('/');
-            FavoriteItem? existing = _favorites.FirstOrDefault(f => 
-                f.Path.Replace('\\', '/').TrimEnd('/').Equals(normPath, StringComparison.OrdinalIgnoreCase) && 
-                f.Type == favorite.Type &&
-                f.IsWebDav == favorite.IsWebDav &&
-                (f.WebDavServerName == null && favorite.WebDavServerName == null || 
-                 f.WebDavServerName != null && f.WebDavServerName.Equals(favorite.WebDavServerName, StringComparison.OrdinalIgnoreCase)));
-
-            if (existing != null)
+            try
             {
+                return ReadItems(_path);
+            }
+            catch (FileNotFoundException)
+            {
+                if (!File.Exists(_path + ".bak"))
+                    return new();
+            }
+            catch (JsonException) when (File.Exists(_path + ".bak"))
+            {
+                // Restore only a validated backup. Never rotate corrupt JSON into it.
+            }
+
+            var backup = ReadItems(_path + ".bak");
+            WriteAtomically(backup, keepPrevious: false);
+            return backup;
+        }
+
+        private static List<FavoriteItem> ReadItems(string path)
+        {
+            using var stream = File.OpenRead(path);
+            var items = JsonSerializer.Deserialize(stream, FavoritesContext.Default.ListFavoriteItem);
+            if (items == null || items.Any(item => item == null || string.IsNullOrEmpty(item.Path)))
+                throw new JsonException($"Invalid favorites file: {path}");
+            return items;
+        }
+
+        private void WriteAtomically(List<FavoriteItem> items, bool keepPrevious)
+        {
+            string temp = _path + ".tmp";
+            try
+            {
+                using (var stream = File.Create(temp))
+                {
+                    JsonSerializer.Serialize(stream, items, FavoritesContext.Default.ListFavoriteItem);
+                    stream.Flush(flushToDisk: true);
+                }
+
+                if (keepPrevious)
+                {
+                    // Seed the first backup from the new data, then retain the last valid version.
+                    var source = File.Exists(_path) ? _path : temp;
+                    File.Copy(source, _path + ".bak.tmp", overwrite: true);
+                    MoveIntoPlace(_path + ".bak.tmp", _path + ".bak");
+                }
+                MoveIntoPlace(temp, _path);
+            }
+            finally
+            {
+                File.Delete(temp);
+                File.Delete(_path + ".bak.tmp");
+            }
+        }
+
+        private static void MoveIntoPlace(string source, string destination)
+        {
+            RetryFileAccess(() =>
+            {
+                File.Move(source, destination, overwrite: true);
+                return true;
+            });
+        }
+
+        private static FavoriteItem? Find(List<FavoriteItem> items, FavoriteItem favorite)
+        {
+            string path = favorite.Path.Replace('\\', '/').TrimEnd('/');
+            return items.FirstOrDefault(f =>
+                f.Path.Replace('\\', '/').TrimEnd('/').Equals(path, StringComparison.OrdinalIgnoreCase) &&
+                f.Type == favorite.Type && f.IsWebDav == favorite.IsWebDav &&
+                string.Equals(f.WebDavServerName, favorite.WebDavServerName, StringComparison.OrdinalIgnoreCase));
+        }
+
+        public Task<FavoriteSaveResult> AddOrUpdateFavoriteAsync(FavoriteItem favorite, bool isManualSave)
+        {
+            return ApplyAsync(items =>
+            {
+                var existing = Find(items, favorite);
+                if (existing == null)
+                {
+                    items.Add(favorite);
+                    return FavoriteSaveResult.Added;
+                }
                 if (!isManualSave)
-                {
-                    return FavoriteSaveResult.Unchanged; 
-                }
+                    return FavoriteSaveResult.Unchanged;
 
                 bool positionChanged = HasPositionChanged(existing, favorite);
-
-                // Update properties in-place instead of removing and re-adding
-                existing.Name = favorite.Name;
-                existing.Path = favorite.Path;
-                existing.ArchiveEntryKey = favorite.ArchiveEntryKey;
-                existing.ScrollOffset = favorite.ScrollOffset;
-                existing.SavedPage = favorite.SavedPage;
-                existing.ChapterIndex = favorite.ChapterIndex;
-                existing.SavedLine = favorite.SavedLine;
-                existing.SavedBlockIndex = favorite.SavedBlockIndex;
-                existing.IsVertical = favorite.IsVertical;
-                existing.Progress = favorite.Progress;
-                if (positionChanged)
-                {
-                    // Refresh the sort timestamp so a re-bookmarked position moves up
-                    // within its pinned or unpinned group.
-                    existing.CreatedAt = favorite.CreatedAt;
-                }
-                // IsPinned remains unchanged.
-
-                await SaveFavoritesAsync();
-                FavoritesUpdated?.Invoke(this, EventArgs.Empty);
+                favorite.IsPinned = existing.IsPinned;
+                if (!positionChanged)
+                    favorite.CreatedAt = existing.CreatedAt;
+                items[items.IndexOf(existing)] = favorite;
                 return positionChanged ? FavoriteSaveResult.PositionUpdated : FavoriteSaveResult.Updated;
-            }
-            else
-            {
-                _favorites.Add(favorite);
-                await SaveFavoritesAsync();
-                FavoritesUpdated?.Invoke(this, EventArgs.Empty);
-                return FavoriteSaveResult.Added;
-            }
+            });
         }
 
         private static bool HasPositionChanged(FavoriteItem existing, FavoriteItem favorite)
@@ -162,40 +225,28 @@ namespace Uviewer.Services
             return Math.Abs(left - right) < 0.001;
         }
 
-        public async Task RemoveFavoriteAsync(FavoriteItem favorite)
+        public Task RemoveFavoriteAsync(FavoriteItem favorite)
         {
-            string normPath = favorite.Path.Replace('\\', '/').TrimEnd('/');
-            var existing = _favorites.FirstOrDefault(f => 
-                f.Path.Replace('\\', '/').TrimEnd('/').Equals(normPath, StringComparison.OrdinalIgnoreCase) && 
-                f.Type == favorite.Type &&
-                f.IsWebDav == favorite.IsWebDav &&
-                (f.WebDavServerName == null && favorite.WebDavServerName == null || 
-                 f.WebDavServerName != null && f.WebDavServerName.Equals(favorite.WebDavServerName, StringComparison.OrdinalIgnoreCase)));
-
-            if (existing != null)
+            return ApplyAsync(items =>
             {
-                _favorites.Remove(existing);
-                await SaveFavoritesAsync();
-                FavoritesUpdated?.Invoke(this, EventArgs.Empty);
-            }
+                var existing = Find(items, favorite);
+                if (existing == null)
+                    return FavoriteSaveResult.Unchanged;
+                items.Remove(existing);
+                return FavoriteSaveResult.Updated;
+            });
         }
 
-        public async Task TogglePinAsync(FavoriteItem favorite)
+        public Task TogglePinAsync(FavoriteItem favorite)
         {
-            favorite.IsPinned = !favorite.IsPinned;
-            await SaveFavoritesAsync();
-            FavoritesUpdated?.Invoke(this, EventArgs.Empty);
-        }
-
-        public bool AnyFolderFavoriteExists(string folderPath, bool isWebDav, string? webDavServerName)
-        {
-            string normPath = folderPath.Replace('\\', '/').TrimEnd('/');
-            return _favorites.Any(f => 
-                f.Path.Replace('\\', '/').TrimEnd('/').Equals(normPath, StringComparison.OrdinalIgnoreCase) && 
-                f.Type == "Folder" && 
-                f.IsWebDav == isWebDav && 
-                (f.WebDavServerName == null && webDavServerName == null || 
-                 f.WebDavServerName != null && f.WebDavServerName.Equals(webDavServerName, StringComparison.OrdinalIgnoreCase)));
+            return ApplyAsync(items =>
+            {
+                var existing = Find(items, favorite);
+                if (existing == null)
+                    return FavoriteSaveResult.Unchanged;
+                existing.IsPinned = !existing.IsPinned;
+                return FavoriteSaveResult.Updated;
+            });
         }
     }
 }

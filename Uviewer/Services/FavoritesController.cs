@@ -289,11 +289,6 @@ namespace Uviewer.Services
                 }
             }
 
-            if (_favoritesService.AnyFolderFavoriteExists(folderPath, isWebDav, webDavServerName))
-            {
-                return;
-            }
-
             var folderFavorite = new FavoriteItem
             {
                 Name = folderName,
@@ -303,7 +298,7 @@ namespace Uviewer.Services
                 WebDavServerName = webDavServerName
             };
 
-            await _favoritesService.AddOrUpdateFavoriteAsync(folderFavorite, true);
+            await _favoritesService.AddOrUpdateFavoriteAsync(folderFavorite, isManualSave: false);
         }
 
         private static FavoritePosition CapturePosition(FavoriteCaptureContext context)

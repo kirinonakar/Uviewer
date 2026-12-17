@@ -168,7 +168,7 @@ namespace Uviewer.Services
             RunStep("save window settings", context.SaveWindowSettings);
 
             await RunStepAsync("save recent items", () => context.RecentService?.SaveRecentItemsAsync() ?? Task.CompletedTask);
-            await RunStepAsync("save favorites", () => context.FavoritesService?.SaveFavoritesAsync() ?? Task.CompletedTask);
+            await RunStepAsync("finish favorites writes", () => context.FavoritesService?.WaitForPendingWritesAsync() ?? Task.CompletedTask);
 
             RunStep("dispose archive session", () => context.ArchiveSession?.Dispose());
             await RunStepAsync("dispose WebDAV service", () => context.WebDavService?.DisposeAsync().AsTask() ?? Task.CompletedTask);

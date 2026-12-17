@@ -110,7 +110,14 @@ namespace Uviewer
             try
             {
                 // Always load metadata first to prevent race conditions and data loss
-                await _favoritesService.LoadFavoritesAsync();
+                try
+                {
+                    await _favoritesService.LoadFavoritesAsync();
+                }
+                catch (Exception ex)
+                {
+                    ShowNotification($"{Strings.FavoritesTooltip}: {ex.Message}", "\uE783", "Red");
+                }
                 await _recentService.LoadRecentItemsAsync();
                 _bookmarkInteractionController.UpdateFavoritesMenu(_fileFavoriteItems, _folderFavoriteItems);
                 _bookmarkInteractionController.UpdateRecentMenu(_recentItemsList);
