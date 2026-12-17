@@ -131,7 +131,7 @@ namespace Uviewer
             float availHeight = isVertical ? (float)(VerticalTextCanvas?.ActualHeight ?? 0) : (float)(AozoraTextCanvas?.ActualHeight ?? 0);
             var layout = isVertical
                 ? _readerLayoutService.CreateVerticalTextLayout(availWidth, availHeight, RootGrid?.ActualWidth ?? 0, RootGrid?.ActualHeight ?? 0)
-                : _readerLayoutService.CreateHorizontalTextLayout(availWidth, availHeight, RootGrid?.ActualWidth ?? 0, RootGrid?.ActualHeight ?? 0, _isMarkdownRenderMode, GetUrlMaxWidth(), UseHorizontalTwoColumns);
+                : _readerLayoutService.CreateHorizontalTextLayout(availWidth, availHeight, RootGrid?.ActualWidth ?? 0, RootGrid?.ActualHeight ?? 0, _isMarkdownRenderMode, GetUrlMaxWidth(), UseHorizontalTwoColumns, isAozora: _isAozoraMode);
 
             var device = isVertical ? VerticalTextCanvas?.Device : AozoraTextCanvas?.Device;
             device ??= Microsoft.Graphics.Canvas.CanvasDevice.GetSharedDevice();
@@ -732,7 +732,7 @@ namespace Uviewer
                 RootGrid?.ActualWidth ?? 0,
                 RootGrid?.ActualHeight ?? 0,
                 _isMarkdownRenderMode,
-                GetUrlMaxWidth(), UseHorizontalTwoColumns);
+                GetUrlMaxWidth(), UseHorizontalTwoColumns, isAozora: _isAozoraMode);
 
             int index = startIdx;
             var device = AozoraTextCanvas.Device ?? Microsoft.Graphics.Canvas.CanvasDevice.GetSharedDevice();
@@ -821,7 +821,7 @@ namespace Uviewer
                     canvasWidth,
                     canvasHeight,
                     _isMarkdownRenderMode,
-                    GetUrlMaxWidth(), UseHorizontalTwoColumns);
+                    GetUrlMaxWidth(), UseHorizontalTwoColumns, isAozora: _isAozoraMode);
                 var device = AozoraTextCanvas.Device ?? Microsoft.Graphics.Canvas.CanvasDevice.GetSharedDevice();
 
                 bool calculated = await _readerPageMapCalculationService.CalculateAsync(
@@ -978,7 +978,7 @@ namespace Uviewer
             var page = _currentAozoraPageInfo;
 
             var layout = _readerLayoutService.CreateHorizontalPageMapLayout(size.Width, size.Height,
-                _isMarkdownRenderMode, GetUrlMaxWidth(), UseHorizontalTwoColumns);
+                _isMarkdownRenderMode, GetUrlMaxWidth(), UseHorizontalTwoColumns, isAozora: _isAozoraMode);
             var margins = layout.Margins;
             float maxWidth = layout.MaxWidth;
 
@@ -1142,7 +1142,7 @@ namespace Uviewer
                 RootGrid?.ActualWidth ?? 0,
                 RootGrid?.ActualHeight ?? 0,
                 _isMarkdownRenderMode,
-                GetUrlMaxWidth(), UseHorizontalTwoColumns);
+                GetUrlMaxWidth(), UseHorizontalTwoColumns, isAozora: _isAozoraMode);
             var device = AozoraTextCanvas?.Device ?? Microsoft.Graphics.Canvas.CanvasDevice.GetSharedDevice();
 
             return GetOrFindPreviousPageStart(

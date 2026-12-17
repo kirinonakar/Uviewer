@@ -16,9 +16,10 @@ namespace Uviewer.Services
             double rootHeight,
             bool isMarkdown,
             double maxContentWidth,
-            bool twoColumns = false)
+            bool twoColumns = false,
+            bool isAozora = false)
         {
-            var margins = ReaderPageMargins.HorizontalText;
+            var margins = isAozora && !isMarkdown ? ReaderPageMargins.AozoraHorizontalText : ReaderPageMargins.HorizontalText;
 
             float availableHeight = (float)canvasHeight;
             if (availableHeight < 100) availableHeight = (float)rootHeight - 200;
@@ -43,9 +44,10 @@ namespace Uviewer.Services
             double canvasHeight,
             bool isMarkdown,
             double maxContentWidth,
-            bool twoColumns = false)
+            bool twoColumns = false,
+            bool isAozora = false)
         {
-            var margins = ReaderPageMargins.HorizontalText;
+            var margins = isAozora && !isMarkdown ? ReaderPageMargins.AozoraHorizontalText : ReaderPageMargins.HorizontalText;
             float availableWidth = Math.Max(0, (float)canvasWidth - margins.Horizontal);
             float availableHeight = Math.Max(0, (float)canvasHeight - margins.Vertical);
             float columnWidth = twoColumns ? Math.Max(1, (availableWidth - 40f) / 2f) : availableWidth;

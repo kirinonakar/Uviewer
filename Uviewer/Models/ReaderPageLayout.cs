@@ -20,6 +20,7 @@ namespace Uviewer.Models
         public float Vertical => Top + Bottom;
 
         public static ReaderPageMargins HorizontalText => new(30f, 10f, 40f, 40f);
+        public static ReaderPageMargins AozoraHorizontalText => new(30f, 20f, 40f, 40f);
         public static ReaderPageMargins VerticalText => new(20f, 20f, 30f, 10f);
         public static ReaderPageMargins EpubVerticalText => new(20f, 20f, 30f, 25f);
     }
