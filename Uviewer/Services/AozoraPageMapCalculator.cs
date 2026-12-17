@@ -31,7 +31,15 @@ namespace Uviewer.Services
         {
             return Task.Run<AozoraPageMapResult?>(() =>
             {
-                if (orientation == AozoraPageOrientation.Horizontal && context.HorizontalColumnCount == 2)
+                bool twoColumns = orientation == AozoraPageOrientation.Horizontal && context.HorizontalColumnCount == 2;
+                PrefixMeasurement[]? measurements = null;
+                if (PaginationWork.ShouldParallelize(blocks.Count) && context.Device != null)
+                {
+                    if (!twoColumns) measurements = new PrefixMeasurement[blocks.Count];
+                    PremeasureParagraphs(blocks, context, orientation, measurements, token);
+                }
+
+                if (twoColumns)
                 {
                     var map = new Dictionary<int, int>(blocks.Count);
                     var list = blocks as List<AozoraBindingModel> ?? new List<AozoraBindingModel>(blocks);
@@ -53,6 +61,8 @@ namespace Uviewer.Services
                 var blockToPageMap = new Dictionary<int, int>(blocks.Count);
                 var imageExistenceCache = new Dictionary<string, bool>(StringComparer.Ordinal);
                 AozoraBindingModel? currentMergedBlock = null;
+                int mergedStart = -1;
+                int deferredFragments = 0;
                 float currentMergedBlockExtent = 0;
                 float pageLimit = GetPageLimit(context, orientation);
 
@@ -126,12 +136,28 @@ namespace Uviewer.Services
 
                     if (AozoraBlockPaginator.CanMerge(block, currentMergedBlock))
                     {
-                        var tempMerged = AozoraParserService.CloneBlockProperties(currentMergedBlock!, true);
-                        if (block.IsCodeBlock) tempMerged.Inlines.Add(new AozoraLineBreak());
-                        tempMerged.Inlines.AddRange(block.Inlines);
-
-                        float fontSize = (float)(context.FontSize * tempMerged.FontSizeScale);
-                        float newExtent = MeasureBlock(context, orientation, tempMerged, fontSize);
+                        float fontSize = (float)(context.FontSize * currentMergedBlock!.FontSizeScale);
+                        float newExtent;
+                        var measured = measurements?[i] ?? default;
+                        if (measured.FragmentCount == i - mergedStart + 1)
+                        {
+                            newExtent = measured.Extent;
+                            deferredFragments++;
+                        }
+                        else
+                        {
+                            // Materialize skipped fragments only when the paragraph extends
+                            // beyond the premeasured prefix or started on a new page.
+                            if (ReferenceEquals(currentMergedBlock, blocks[mergedStart]))
+                            {
+                                currentMergedBlock = AozoraParserService.CloneBlockProperties(currentMergedBlock, true);
+                                for (int j = mergedStart + 1; j <= mergedStart + deferredFragments; j++)
+                                    currentMergedBlock.Inlines.AddRange(blocks[j].Inlines);
+                            }
+                            if (block.IsCodeBlock) currentMergedBlock.Inlines.Add(new AozoraLineBreak());
+                            currentMergedBlock.Inlines.AddRange(block.Inlines);
+                            newExtent = MeasureBlock(context, orientation, currentMergedBlock, fontSize);
+                        }
                         float extentDiff = newExtent - currentMergedBlockExtent;
                         float tolerance = orientation == AozoraPageOrientation.Vertical
                             ? fontSize * 0.8f
@@ -146,14 +172,15 @@ namespace Uviewer.Services
                         {
                             blockToPageMap[i] = pageCount;
                             currentPageExtent += extentDiff;
-                            currentMergedBlock = tempMerged;
                             currentMergedBlockExtent = newExtent;
                             continue;
                         }
                     }
 
                     float fontSizeBase = (float)(context.FontSize * block.FontSizeScale);
-                    float blockExtent = MeasureBlock(context, orientation, block, fontSizeBase);
+                    float blockExtent = measurements?[i].FragmentCount == 1
+                        ? measurements[i].Extent
+                        : MeasureBlock(context, orientation, block, fontSizeBase);
                     blockExtent += GetKeigakomiAdjustment(block, currentMergedBlock, fontSizeBase, orientation);
 
                     float blockTolerance = orientation == AozoraPageOrientation.Vertical
@@ -171,6 +198,8 @@ namespace Uviewer.Services
 
                     if ((!block.IsTable || block.IsCodeBlock) && !block.IsPageBreak && block.HeadingLevel == 0)
                     {
+                        mergedStart = i;
+                        deferredFragments = 0;
                         currentMergedBlock = block;
                         currentMergedBlockExtent = blockExtent;
                     }
@@ -184,6 +213,53 @@ namespace Uviewer.Services
                 token.ThrowIfCancellationRequested();
                 return new AozoraPageMapResult(blockToPageMap, pageCount);
             }, token);
+        }
+
+        private readonly record struct PrefixMeasurement(int FragmentCount, float Extent);
+
+        private void PremeasureParagraphs(
+            IReadOnlyList<AozoraBindingModel> blocks,
+            AozoraBlockPaginationContext context,
+            AozoraPageOrientation orientation,
+            PrefixMeasurement[]? measurements,
+            CancellationToken token)
+        {
+            // The parser splits ordinary paragraphs into short fragments. Both column
+            // layouts measure successive prefixes until a page break changes the start.
+            // Two-column pagination uses the shared cache. Single-column pagination
+            // can read the extent directly when the fragment count still matches.
+            const int maxFragments = 16;
+            PaginationWork.ForRanges(blocks.Count, token, (start, end) =>
+            {
+                for (int i = start; i < end; i++)
+                {
+                    token.ThrowIfCancellationRequested();
+                    var first = blocks[i];
+                    if (first.IsParagraphContinuation || first.IsPageBreak || first.IsTable ||
+                        first.IsMarkdown || first.IsBlankLine || first.IsCodeBlock ||
+                        first.HeadingLevel != 0 || first.Inlines is not [string]) continue;
+
+                    float fontSize = (float)(context.FontSize * first.FontSizeScale);
+                    float extent = MeasureBlock(context, orientation, first, fontSize);
+                    if (measurements != null) measurements[i] = new(1, extent);
+                    AozoraBindingModel? prefix = null;
+                    // Bound speculative work for very long paragraphs. Only the worker
+                    // owning the first fragment follows continuations across batch edges.
+                    for (int j = i + 1; j < blocks.Count && j - i < maxFragments; j++)
+                    {
+                        var next = blocks[j];
+                        if (extent >= GetPageLimit(context, orientation) ||
+                            !AozoraBlockPaginator.CanMerge(next, first) || next.IsPageBreak ||
+                            next.IsBlankLine || next.IsMarkdown || next.Inlines is not [string text]) break;
+
+                        token.ThrowIfCancellationRequested();
+                        prefix ??= AozoraParserService.CloneBlockProperties(first, true);
+                        prefix.Inlines.Add(text);
+                        extent = MeasureBlock(context, orientation, prefix, fontSize);
+                        if (measurements != null) measurements[j] = new(j - i + 1, extent);
+                    }
+                }
+            });
         }
 
         private int MapPairedVerticalImagePage(

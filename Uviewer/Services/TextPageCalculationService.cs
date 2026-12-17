@@ -35,7 +35,7 @@ namespace Uviewer.Services
                 fontFamily,
                 token);
 
-            if (result == null) return false;
+            if (result == null || token.IsCancellationRequested) return false;
 
             state.CompletePageCalculation(result);
             return true;

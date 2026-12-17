@@ -37,50 +37,50 @@ namespace Uviewer.Services
 
                 // Win2D 기반 정밀 측정을 위해 리소스 생성 (백그라운드 스레드에서 활용 가능)
                 var device = CanvasDevice.GetSharedDevice();
-                using var format = new CanvasTextFormat
+                // Store wrapped line counts in the output buffer until the ordered pass.
+                PaginationWork.ForRanges(count, token, (start, end) =>
                 {
-                    FontSize = fontSize,
-                    FontFamily = fontFamily,
-                    WordWrapping = CanvasWordWrapping.Wrap
-                };
+                    CanvasTextFormat? format = null;
+                    try
+                    {
+                        for (int i = start; i < end; i++)
+                        {
+                            token.ThrowIfCancellationRequested();
+                            var line = linesToCalc[i];
+                            if (line == null) continue;
+                            string text = line.Content;
+                            double maxWidth = line.MaxWidth > 0 ? line.MaxWidth : viewportWidth;
+                            pages[i] = 1;
+                            if (text.Length == 0 ||
+                                (text.Length * (fontSize * 0.5) <= maxWidth &&
+                                 (text.Length * fontSize <= maxWidth || !ContainsCJK(text))))
+                                continue;
+
+                            format ??= new CanvasTextFormat
+                            {
+                                FontSize = fontSize,
+                                FontFamily = fontFamily,
+                                WordWrapping = CanvasWordWrapping.Wrap
+                            };
+                            try
+                            {
+                                using var layout = new CanvasTextLayout(device, text, format, (float)maxWidth, 0);
+                                pages[i] = layout.LineCount;
+                            }
+                            catch { /* Keep the single-line fallback. */ }
+                        }
+                    }
+                    finally
+                    {
+                        format?.Dispose();
+                    }
+                });
 
                 for (int i = 0; i < count; i++)
                 {
-                    if (token.IsCancellationRequested) return null;
-                    var line = linesToCalc[i];
-                    if (line == null) continue;
-
-                    double lineH = lineHeight;
-                    double maxWidth = line.MaxWidth > 0 ? line.MaxWidth : viewportWidth;
-
-                    // Fast Path: 확실히 한 줄인 경우(짧은 줄) 측정을 생략하여 속도를 획기적으로 개선
-                    bool mustMeasure = false;
-                    if (line.Content.Length > 0)
-                    {
-                        // 영문/기호 기반: 한 글자 너비 최소 임계치(0.5 font size) 기준 체크
-                        if (line.Content.Length * (fontSize * 0.5) > maxWidth)
-                        {
-                            mustMeasure = true;
-                        }
-                        // CJK 기반: 글자 너비가 크므로 별도 체크
-                        else if (ContainsCJK(line.Content) && line.Content.Length * fontSize > maxWidth)
-                        {
-                            mustMeasure = true;
-                        }
-                    }
-
-                    if (mustMeasure)
-                    {
-                        try
-                        {
-                            // Win2D 레이아웃 엔진으로 고속 정밀 측정 (TextBlock.Measure 대비 수십 배 빠름)
-                            using var layout = new CanvasTextLayout(device, line.Content, format, (float)maxWidth, 0);
-                            int lineCount = layout.LineCount;
-                            lineH = lineCount * lineHeight;
-                        }
-                        catch { /* Fallback to single line */ }
-                    }
-
+                    if ((i & 127) == 0) token.ThrowIfCancellationRequested();
+                    if (linesToCalc[i] == null) continue;
+                    double lineH = pages[i] * lineHeight;
                     if (currentPageHeight > 0 && currentPageHeight + lineH > viewportHeight)
                     {
                         currentPage++;

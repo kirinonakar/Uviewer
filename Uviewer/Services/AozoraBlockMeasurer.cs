@@ -28,7 +28,8 @@ namespace Uviewer.Services
             Func<string, Windows.UI.Text.FontWeight> getFontWeight,
             Func<AozoraImage, CanvasBitmap?>? getImage = null)
         {
-            bool hasInlineImages = block.HasImage || block.TableContentRows.SelectMany(row => row).SelectMany(cell => cell).Any(item => item is AozoraImage);
+            bool hasInlineImages = block.HasImage || (block.TableContentRows.Count > 0 &&
+                block.TableContentRows.SelectMany(row => row).SelectMany(cell => cell).Any(item => item is AozoraImage));
             var cacheKey = BlockMeasureCacheKey.Create(block, isVertical: false, availableWidth, fontSize, block.FontFamily ?? defaultFontFamily);
             if (!hasInlineImages && _cache.TryGetValue(cacheKey, out float cachedHeight))
                 return cachedHeight;
@@ -76,6 +77,9 @@ namespace Uviewer.Services
                 return rowHeight;
             }
 
+            if (block.IsBlankLine)
+                return MarkdownNativeStyle.LineSpacing(block, fontSize) * 0.3f;
+
             var textInfo = BuildHorizontalText(block);
             string text = string.IsNullOrEmpty(textInfo.Text) ? " " : textInfo.Text;
 
@@ -121,7 +125,6 @@ namespace Uviewer.Services
             float result = HorizontalHeadingLayout.Measure(layout, block).height + (float)block.Margin.Bottom;
             if (block.IsMarkdown) result += (float)block.Margin.Top;
             if (block.IsCodeBlock) result += (float)(block.Padding.Top + block.Padding.Bottom);
-            if (block.IsBlankLine) result = lineSpacing * 0.3f;
 
             _cache[cacheKey] = result;
             return result;
