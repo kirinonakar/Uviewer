@@ -51,6 +51,8 @@ internal sealed class WebDavServerMappingStore(string path)
             // Do not replace a valid backup with the damaged primary on the next save.
             if (hasPrimary)
                 File.Move(path, path + "." + Guid.NewGuid().ToString("N") + ".bad");
+            using var input = File.OpenRead(path + ".bak");
+            AtomicFileWriter.Write(path, output => input.CopyTo(output));
             return recovered;
         }
 

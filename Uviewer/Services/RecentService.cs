@@ -3,116 +3,85 @@ using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.IO;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using Uviewer.Models;
 
-namespace Uviewer.Services
+namespace Uviewer.Services;
+
+public class RecentService
 {
-    public class RecentService
+    private const int MaxRecentItems = 10;
+    private readonly ObservableCollection<RecentItem> _recentItems = new();
+    private readonly SemaphoreSlim _gate = new(1, 1);
+    private readonly JsonFileStore<List<RecentItem>> _store;
+    public ReadOnlyObservableCollection<RecentItem> RecentItems { get; }
+    public event EventHandler? RecentItemsUpdated;
+
+    public RecentService() : this(Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Uviewer", "recent.json")) { }
+
+    internal RecentService(string path)
     {
-        private ObservableCollection<RecentItem> _recentItems = new();
-        public ReadOnlyObservableCollection<RecentItem> RecentItems { get; }
-
-        public event EventHandler? RecentItemsUpdated;
-
-        private const string RecentFilePath = "recent.json";
-        private const int MaxRecentItems = 10;
-        private string GetRecentFilePath() => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Uviewer", RecentFilePath);
-
-        public RecentService()
-        {
-            RecentItems = new ReadOnlyObservableCollection<RecentItem>(_recentItems);
-        }
-
-        public async Task LoadRecentItemsAsync()
-        {
-            try
-            {
-                var recentFile = GetRecentFilePath();
-                var recentDir = Path.GetDirectoryName(recentFile);
-
-                if (!string.IsNullOrEmpty(recentDir) && !Directory.Exists(recentDir))
-                {
-                    Directory.CreateDirectory(recentDir);
-                }
-
-                if (File.Exists(recentFile))
-                {
-                    var json = await File.ReadAllTextAsync(recentFile);
-                    var items = System.Text.Json.JsonSerializer.Deserialize(json, typeof(List<RecentItem>), RecentContext.Default);
-                    if (items != null)
-                    {
-                        _recentItems.Clear();
-                        foreach (var item in (List<RecentItem>)items)
-                        {
-                            _recentItems.Add(item);
-                        }
-                    }
-                }
-            }
-            catch (Exception ex)
-            {
-                System.Diagnostics.Debug.WriteLine($"Error loading recent items: {ex.Message}");
-            }
-        }
-
-        public async Task SaveRecentItemsAsync()
-        {
-            try
-            {
-                var recentFile = GetRecentFilePath();
-                var recentDir = Path.GetDirectoryName(recentFile);
-
-                if (!string.IsNullOrEmpty(recentDir) && !Directory.Exists(recentDir))
-                {
-                    Directory.CreateDirectory(recentDir);
-                }
-
-                var json = System.Text.Json.JsonSerializer.Serialize(_recentItems.ToList(), typeof(List<RecentItem>), RecentContext.Default);
-                await File.WriteAllTextAsync(recentFile, json);
-            }
-            catch (Exception ex)
-            {
-                System.Diagnostics.Debug.WriteLine($"Error saving recent items: {ex.Message}");
-            }
-        }
-
-        public async Task AddToRecentAsync(RecentItem newItem)
-        {
-            RecentItem? existing = _recentItems.FirstOrDefault(r =>
-                r.Path.Equals(newItem.Path, StringComparison.OrdinalIgnoreCase) &&
-                r.Type.Equals(newItem.Type, StringComparison.OrdinalIgnoreCase));
-
-            if (existing != null)
-            {
-                _recentItems.Remove(existing);
-            }
-
-            _recentItems.Insert(0, newItem);
-
-            while (_recentItems.Count > MaxRecentItems)
-            {
-                _recentItems.RemoveAt(_recentItems.Count - 1);
-            }
-
-            await SaveRecentItemsAsync();
-            RecentItemsUpdated?.Invoke(this, EventArgs.Empty);
-        }
-
-        public async Task RemoveRecentAsync(RecentItem recent)
-        {
-            if (_recentItems.Remove(recent))
-            {
-                await SaveRecentItemsAsync();
-                RecentItemsUpdated?.Invoke(this, EventArgs.Empty);
-            }
-        }
-
-        public RecentItem? FindExisting(string path, string type)
-        {
-            return _recentItems.FirstOrDefault(r =>
-                r.Path.Equals(path, StringComparison.OrdinalIgnoreCase) &&
-                r.Type.Equals(type, StringComparison.OrdinalIgnoreCase));
-        }
+        RecentItems = new(_recentItems);
+        _store = new(path, RecentContext.Default.ListRecentItem,
+            items => items.All(i => i != null && !string.IsNullOrEmpty(i.Path) && !string.IsNullOrEmpty(i.Type)));
     }
+
+    public Task LoadRecentItemsAsync() => ApplyAsync(null);
+
+    public async Task WaitForPendingWritesAsync()
+    {
+        await _gate.WaitAsync();
+        _gate.Release();
+    }
+
+    private async Task ApplyAsync(Action<List<RecentItem>>? edit)
+    {
+        await _gate.WaitAsync();
+        try
+        {
+            var latest = await Task.Run(() => edit == null ? _store.Read() ?? new() :
+                _store.Update(current =>
+                {
+                    current ??= new();
+                    edit(current);
+                    return current;
+                }));
+
+            _recentItems.Clear();
+            foreach (var item in latest) _recentItems.Add(item);
+            if (edit != null) RecentItemsUpdated?.Invoke(this, EventArgs.Empty);
+        }
+        finally { _gate.Release(); }
+    }
+
+    public Task AddToRecentAsync(RecentItem item, bool saveCurrentPosition = true) =>
+        ApplyAsync(items =>
+        {
+            var previous = items.FirstOrDefault(r => Matches(r, item.Path, item.Type, item.IsWebDav, item.WebDavServerName));
+            items.RemoveAll(r => Matches(r, item.Path, item.Type, item.IsWebDav, item.WebDavServerName));
+            // Opening a document only changes recency. Another window may have saved a newer position.
+            if (!saveCurrentPosition && previous != null)
+            {
+                previous.AccessedAt = item.AccessedAt;
+                previous.Name = item.Name;
+                item = previous;
+            }
+            items.Insert(0, item);
+            if (items.Count > MaxRecentItems)
+                items.RemoveRange(MaxRecentItems, items.Count - MaxRecentItems);
+        });
+
+    public Task RemoveRecentAsync(RecentItem item) =>
+        ApplyAsync(items => items.RemoveAll(r => Matches(r, item.Path, item.Type, item.IsWebDav, item.WebDavServerName)));
+
+    public RecentItem? FindExisting(string path, string type, bool isWebDav, string? server) =>
+        _recentItems.FirstOrDefault(r => Matches(r, path, type, isWebDav, server));
+
+    private static bool Matches(RecentItem r, string path, string type, bool isWebDav, string? server) =>
+        r.IsWebDav == isWebDav &&
+        (!isWebDav || string.Equals(r.WebDavServerName, server, StringComparison.Ordinal)) &&
+        string.Equals(r.Path, path, isWebDav ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase) &&
+        string.Equals(r.Type, type, StringComparison.OrdinalIgnoreCase);
 }

@@ -325,11 +325,6 @@ namespace Uviewer
                 // Position is now handled inside LoadTextLinesProgressivelyAsync 
                 // to avoid double-scrolling Jitter.
                 // ScrollToLine(targetLine) moved there.
-                if (targetLine <= 1 && _isAozoraMode)
-                {
-                    // Only auto-restore for Aozora mode if not explicitly set to 1
-                    _ = RestoreTextPositionAsync(name);
-                }
             }
         }
 
@@ -398,41 +393,9 @@ namespace Uviewer
                 _recentService.RecentItems,
                 _favoritesService.Favorites,
                 name,
-                path);
-        }
-
-        internal async Task RestoreTextPositionAsync(string name)
-        {
-            // For Aozora mode, position is now restored progressively via targetLine in PrepareAozoraDisplayAsync
-            if (_isAozoraMode) return;
-
-            try
-            {
-                // Wait for layout update for normal mode
-                await Task.Delay(100);
-
-                if (TextScrollViewer != null)
-                {
-                    var recent = _recentService.RecentItems.OrderByDescending(r => r.AccessedAt).FirstOrDefault(r => r.Name == name);
-                    if (recent != null)
-                    {
-                        if (recent.SavedLine > 1)
-                        {
-                            ScrollToLine(recent.SavedLine);
-                        }
-                        else if (recent.ScrollOffset.HasValue)
-                        {
-                            TextScrollViewer.ChangeView(null, recent.ScrollOffset.Value, null);
-                        }
-                        else
-                        {
-                            TextScrollViewer.ChangeView(null, 0, null);
-                        }
-                    }
-                }
-                UpdateTextStatusBar();
-            }
-            catch { }
+                _isWebDavMode && path != null ? _appStateHost.CurrentWebDavItemPath ?? path : path,
+                _isWebDavMode,
+                _appStateHost.CurrentWebDavServerName);
         }
 
         internal void SwitchToTextMode()

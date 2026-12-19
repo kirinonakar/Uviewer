@@ -171,9 +171,9 @@ namespace Uviewer.Services
         {
             string path = favorite.Path.Replace('\\', '/').TrimEnd('/');
             return items.FirstOrDefault(f =>
-                f.Path.Replace('\\', '/').TrimEnd('/').Equals(path, StringComparison.OrdinalIgnoreCase) &&
+                f.Path.Replace('\\', '/').TrimEnd('/').Equals(path, favorite.IsWebDav ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase) &&
                 f.Type == favorite.Type && f.IsWebDav == favorite.IsWebDav &&
-                string.Equals(f.WebDavServerName, favorite.WebDavServerName, StringComparison.OrdinalIgnoreCase));
+                string.Equals(f.WebDavServerName, favorite.WebDavServerName, StringComparison.Ordinal));
         }
 
         public Task<FavoriteSaveResult> AddOrUpdateFavoriteAsync(FavoriteItem favorite, bool isManualSave)

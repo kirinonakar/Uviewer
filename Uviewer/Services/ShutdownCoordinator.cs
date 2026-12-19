@@ -167,7 +167,7 @@ namespace Uviewer.Services
             await RunStepAsync("cleanup 7z temp data", () => context.SevenZipExtraction?.CleanupTempDataAsync() ?? Task.CompletedTask);
             RunStep("save window settings", context.SaveWindowSettings);
 
-            await RunStepAsync("save recent items", () => context.RecentService?.SaveRecentItemsAsync() ?? Task.CompletedTask);
+            await RunStepAsync("finish recent writes", () => context.RecentService?.WaitForPendingWritesAsync() ?? Task.CompletedTask);
             await RunStepAsync("finish favorites writes", () => context.FavoritesService?.WaitForPendingWritesAsync() ?? Task.CompletedTask);
 
             RunStep("dispose archive session", () => context.ArchiveSession?.Dispose());

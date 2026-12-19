@@ -28,6 +28,8 @@ namespace Uviewer
 
             public bool IsWindowClosing => _window._isWindowClosing;
             public bool IsWebDavMode => _window._isWebDavMode;
+            public string? CurrentWebDavServerName => _window._webDavService.CurrentServer?.ServerName;
+            public string? CurrentWebDavItemPath => _window._currentWebDavItemPath;
             public bool IsEpubMode { get => _window._isEpubMode; set => _window._isEpubMode = value; }
             public bool IsNavigatingRecent { get => _window._isNavigatingRecent; set => _window._isNavigatingRecent = value; }
             public bool IsColorPickerOpen { get => _window._isColorPickerOpen; set => _window._isColorPickerOpen = value; }

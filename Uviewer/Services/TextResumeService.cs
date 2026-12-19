@@ -11,12 +11,22 @@ namespace Uviewer.Services
             IEnumerable<RecentItem> recentItems,
             IEnumerable<FavoriteItem> favorites,
             string name,
-            string? path)
+            string? path,
+            bool isWebDav = false,
+            string? server = null)
         {
+            if (isWebDav && string.IsNullOrEmpty(server)) return 1;
+
+            bool Matches(bool remote, string? serverName, string itemName, string itemPath) =>
+                isWebDav == remote &&
+                (!remote || string.Equals(serverName, server, StringComparison.Ordinal)) &&
+                string.Equals(path == null ? itemName : itemPath, path ?? name,
+                    remote ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase);
+
             try
             {
                 var recent = recentItems.OrderByDescending(r => r.AccessedAt)
-                    .FirstOrDefault(r => IsSameDocument(r.Name, r.Path, name, path));
+                    .FirstOrDefault(r => Matches(r.IsWebDav, r.WebDavServerName, r.Name, r.Path));
 
                 if (recent != null)
                 {
@@ -25,7 +35,7 @@ namespace Uviewer.Services
                     return 1;
                 }
 
-                var favorite = favorites.FirstOrDefault(f => IsSameDocument(f.Name, f.Path, name, path));
+                var favorite = favorites.FirstOrDefault(f => Matches(f.IsWebDav, f.WebDavServerName, f.Name, f.Path));
                 if (favorite != null)
                 {
                     if (favorite.SavedLine > 1) return favorite.SavedLine;
@@ -37,12 +47,6 @@ namespace Uviewer.Services
             }
 
             return 1;
-        }
-
-        private static bool IsSameDocument(string itemName, string itemPath, string name, string? path)
-        {
-            return (path != null && string.Equals(itemPath, path, StringComparison.OrdinalIgnoreCase)) ||
-                   (path == null && string.Equals(itemName, name, StringComparison.OrdinalIgnoreCase));
         }
     }
 }

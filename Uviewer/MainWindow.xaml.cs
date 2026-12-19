@@ -118,7 +118,11 @@ namespace Uviewer
                 {
                     ShowNotification($"{Strings.FavoritesTooltip}: {ex.Message}", "\uE783", "Red");
                 }
-                await _recentService.LoadRecentItemsAsync();
+                try { await _recentService.LoadRecentItemsAsync(); }
+                catch (Exception ex)
+                {
+                    ShowNotification($"{Strings.RecentTooltip}: {ex.Message}", "\uE783", "Red");
+                }
                 _bookmarkInteractionController.UpdateFavoritesMenu(_fileFavoriteItems, _folderFavoriteItems);
                 _bookmarkInteractionController.UpdateRecentMenu(_recentItemsList);
 

@@ -41,7 +41,7 @@ namespace Uviewer.Services
                 var newItem = CreateCurrentRecentItem(context, saveCurrentPosition);
                 if (newItem == null) return;
 
-                await _recentService.AddToRecentAsync(newItem);
+                await _recentService.AddToRecentAsync(newItem, saveCurrentPosition);
                 RefreshRecent();
             }
             catch (Exception ex)
@@ -167,8 +167,9 @@ namespace Uviewer.Services
             string? webDavServerName = null;
             bool isWebDav = false;
 
-            if (context.IsWebDavMode && !string.IsNullOrEmpty(context.WebDavServerName))
+            if (context.IsWebDavMode)
             {
+                if (string.IsNullOrEmpty(context.WebDavServerName)) return null;
                 isWebDav = true;
                 webDavServerName = context.WebDavServerName;
 
@@ -209,7 +210,7 @@ namespace Uviewer.Services
                 }
             }
 
-            RecentItem? existing = _recentService.FindExisting(path, type);
+            RecentItem? existing = _recentService.FindExisting(path, type, isWebDav, webDavServerName);
 
             double? targetOffset = existing?.ScrollOffset;
             int targetPage = existing?.SavedPage ?? 0;
@@ -385,10 +386,12 @@ namespace Uviewer.Services
             IBookmarkNavigationHost host)
         {
             if (!host.IsWebDavMode ||
-                !string.Equals(host.CurrentWebDavServerName, target.WebDavServerName, StringComparison.OrdinalIgnoreCase))
+                !string.Equals(host.CurrentWebDavServerName, target.WebDavServerName, StringComparison.Ordinal))
             {
                 await host.ConnectToWebDavServerAsync(target.WebDavServerName!, false);
-                if (!host.IsWebDavMode) return;
+                if (!host.IsWebDavMode ||
+                    !string.Equals(host.CurrentWebDavServerName, target.WebDavServerName, StringComparison.Ordinal))
+                    return;
             }
 
             var fileItem = CreateWebDavFileItem(target);

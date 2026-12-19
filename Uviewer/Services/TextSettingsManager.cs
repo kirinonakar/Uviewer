@@ -1,8 +1,6 @@
 using Microsoft.UI;
 using Microsoft.UI.Xaml.Media;
 using System;
-using System.IO;
-using System.Text.Json;
 using Windows.UI;
 using Uviewer.Models;
 
@@ -10,7 +8,7 @@ namespace Uviewer.Services
 {
     public class TextSettingsManager
     {
-        private readonly string _settingsFilePath;
+        private readonly JsonFileStore<TextSettings> _store;
 
         // --- Settings Properties ---
         public int WrapLength { get; set; } = 42;
@@ -30,7 +28,7 @@ namespace Uviewer.Services
 
         public TextSettingsManager(string settingsFilePath)
         {
-            _settingsFilePath = settingsFilePath;
+            _store = new(settingsFilePath, TextSettingsContext.Default.TextSettings);
         }
 
         // --- Load & Save ---
@@ -38,31 +36,26 @@ namespace Uviewer.Services
         {
             try
             {
-                if (File.Exists(_settingsFilePath))
+                var settings = _store.Read();
+                if (settings != null)
                 {
-                    var json = File.ReadAllText(_settingsFilePath);
-                    var settings = JsonSerializer.Deserialize(json, typeof(TextSettings), TextSettingsContext.Default) as TextSettings;
+                    WrapLength = Math.Clamp(settings.WrapLength, 10, 120);
+                    Alignment = settings.Alignment is Microsoft.UI.Xaml.TextAlignment.Center or Microsoft.UI.Xaml.TextAlignment.Right
+                        ? settings.Alignment : Microsoft.UI.Xaml.TextAlignment.Left;
+                    FontSize = Math.Clamp(settings.FontSize, 8, 72);
+                    FontFamily = settings.FontFamily ?? "Yu Gothic";
+                    ThemeIndex = settings.ThemeIndex;
+                    IsVerticalMode = settings.IsVerticalMode;
+                    HorizontalTwoColumnView = settings.HorizontalTwoColumnView;
+                    Language = settings.Language ?? "Auto";
+                    UIFontFamily = settings.UIFontFamily ?? "";
+                    DefaultFont1 = settings.DefaultFont1 ?? "Yu Gothic";
+                    DefaultFont2 = settings.DefaultFont2 ?? "Yu Mincho";
 
-                    if (settings != null)
-                    {
-                        WrapLength = Math.Clamp(settings.WrapLength, 10, 120);
-                        Alignment = settings.Alignment is Microsoft.UI.Xaml.TextAlignment.Center or Microsoft.UI.Xaml.TextAlignment.Right
-                            ? settings.Alignment : Microsoft.UI.Xaml.TextAlignment.Left;
-                        FontSize = Math.Clamp(settings.FontSize, 8, 72);
-                        FontFamily = settings.FontFamily ?? "Yu Gothic";
-                        ThemeIndex = settings.ThemeIndex;
-                        IsVerticalMode = settings.IsVerticalMode;
-                        HorizontalTwoColumnView = settings.HorizontalTwoColumnView;
-                        Language = settings.Language ?? "Auto";
-                        UIFontFamily = settings.UIFontFamily ?? "";
-                        DefaultFont1 = settings.DefaultFont1 ?? "Yu Gothic";
-                        DefaultFont2 = settings.DefaultFont2 ?? "Yu Mincho";
-
-                        if (!string.IsNullOrEmpty(settings.CustomBackgroundColor))
-                            CustomBackgroundColor = ParseHexColor(settings.CustomBackgroundColor);
-                        if (!string.IsNullOrEmpty(settings.CustomForegroundColor))
-                            CustomForegroundColor = ParseHexColor(settings.CustomForegroundColor);
-                    }
+                    if (!string.IsNullOrEmpty(settings.CustomBackgroundColor))
+                        CustomBackgroundColor = ParseHexColor(settings.CustomBackgroundColor);
+                    if (!string.IsNullOrEmpty(settings.CustomForegroundColor))
+                        CustomForegroundColor = ParseHexColor(settings.CustomForegroundColor);
                 }
             }
             catch (Exception ex)
@@ -92,14 +85,7 @@ namespace Uviewer.Services
                     DefaultFont2 = DefaultFont2
                 };
 
-                var settingsDir = Path.GetDirectoryName(_settingsFilePath);
-                if (settingsDir != null && !Directory.Exists(settingsDir))
-                {
-                    Directory.CreateDirectory(settingsDir);
-                }
-
-                var json = JsonSerializer.Serialize(settings, typeof(TextSettings), TextSettingsContext.Default);
-                File.WriteAllText(_settingsFilePath, json);
+                _store.Save(settings);
             }
             catch (Exception ex)
             {

@@ -404,10 +404,11 @@ namespace Uviewer.Services
             try
             {
                 if (!host.IsWebDavMode ||
-                    !string.Equals(host.CurrentWebDavServerName, favorite.WebDavServerName, StringComparison.OrdinalIgnoreCase))
+                    !string.Equals(host.CurrentWebDavServerName, favorite.WebDavServerName, StringComparison.Ordinal))
                 {
                     await host.ConnectToWebDavServerAsync(favorite.WebDavServerName!, true);
-                    if (!host.IsWebDavMode)
+                    if (!host.IsWebDavMode ||
+                        !string.Equals(host.CurrentWebDavServerName, favorite.WebDavServerName, StringComparison.Ordinal))
                     {
                         return;
                     }

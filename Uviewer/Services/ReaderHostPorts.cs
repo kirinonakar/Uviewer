@@ -18,6 +18,8 @@ namespace Uviewer.Services
     {
         bool IsWindowClosing { get; }
         bool IsWebDavMode { get; }
+        string? CurrentWebDavServerName { get; }
+        string? CurrentWebDavItemPath { get; }
         bool IsEpubMode { get; set; }
         bool IsNavigatingRecent { get; set; }
         bool IsColorPickerOpen { get; set; }

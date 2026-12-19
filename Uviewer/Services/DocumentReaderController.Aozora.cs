@@ -181,40 +181,27 @@ namespace Uviewer
         [System.Text.Json.Serialization.JsonSerializable(typeof(AozoraSettings))]
         public partial class AozoraSettingsContext : System.Text.Json.Serialization.JsonSerializerContext;
 
+        private JsonFileStore<AozoraSettings> AozoraStore =>
+            new(GetAozoraSettingsFilePath(), AozoraSettingsContext.Default.AozoraSettings);
+
         internal void LoadAozoraSettings()
         {
             try
             {
-                var file = GetAozoraSettingsFilePath();
-                if (System.IO.File.Exists(file))
-                {
-                    var json = System.IO.File.ReadAllText(file);
-                    var settings = System.Text.Json.JsonSerializer.Deserialize(json, typeof(AozoraSettings), AozoraSettingsContext.Default) as AozoraSettings;
-                    if (settings != null)
-                    {
-                        _isAozoraMode = settings.IsAozoraModeEnabled;
-                    }
-                }
-
-                MainToolbar.SetAozoraToggleChecked(_isAozoraMode);
+                if (AozoraStore.Read() is { } settings)
+                    _isAozoraMode = settings.IsAozoraModeEnabled;
             }
-            catch { }
+            catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
+            MainToolbar.SetAozoraToggleChecked(_isAozoraMode);
         }
 
         internal void SaveAozoraSettings()
         {
             try
             {
-                var settings = new AozoraSettings { IsAozoraModeEnabled = _isAozoraMode };
-                var json = System.Text.Json.JsonSerializer.Serialize(settings, typeof(AozoraSettings), AozoraSettingsContext.Default);
-
-                var file = GetAozoraSettingsFilePath();
-                var dir = System.IO.Path.GetDirectoryName(file);
-                if (dir != null) System.IO.Directory.CreateDirectory(dir);
-
-                System.IO.File.WriteAllText(file, json);
+                AozoraStore.Save(new AozoraSettings { IsAozoraModeEnabled = _isAozoraMode });
             }
-            catch { }
+            catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
         }
 
         internal void AozoraToggleButton_Click(object sender, RoutedEventArgs e)

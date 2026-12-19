@@ -15,7 +15,7 @@ namespace Uviewer.Services
         private readonly string _settingsDirectory;
         private readonly string _settingsFile;
         private readonly string _legacyWindowSettingsFile;
-        private readonly SettingsFileStore _store;
+        private readonly JsonFileStore<AppSettingsDocument> _store;
         private JsonObject? _baseline;
         private readonly object _stateGate = new();
 
@@ -29,7 +29,7 @@ namespace Uviewer.Services
             _settingsDirectory = settingsDirectory;
             _settingsFile = Path.Combine(_settingsDirectory, "window_settings.json");
             _legacyWindowSettingsFile = Path.Combine(_settingsDirectory, "window_settings.txt");
-            _store = new SettingsFileStore(_settingsFile);
+            _store = new JsonFileStore<AppSettingsDocument>(_settingsFile, AppSettingsJsonContext.Default.AppSettingsDocument);
         }
 
         public bool HasPersistedSettings => File.Exists(_settingsFile) || File.Exists(_settingsFile + ".bak") || File.Exists(_legacyWindowSettingsFile);

@@ -8,6 +8,17 @@ internal static class AtomicFileWriter
     // The caller holds the file's ExclusiveFileLock across its read/modify/write.
     internal static void Write(string path, Action<Stream> write)
     {
+        Commit(path, write);
+        // File.Replace only creates a backup from the second save onward.
+        if (!File.Exists(path + ".bak"))
+        {
+            using var input = File.OpenRead(path);
+            Commit(path + ".bak", output => input.CopyTo(output));
+        }
+    }
+
+    private static void Commit(string path, Action<Stream> write)
+    {
         string temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try
         {
