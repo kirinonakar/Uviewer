@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Uviewer.Services;
 using Visibility = Microsoft.UI.Xaml.Visibility;
 
@@ -25,6 +26,16 @@ namespace Uviewer
                         LoadExplorerFolderInBackground = window.LoadExplorerFolderInBackground,
                         ShouldLoadExplorerFolder = folderPath =>
                             !string.Equals(folderPath, window._currentExplorerPath, StringComparison.OrdinalIgnoreCase),
+                        IsFileInExplorerList = path => window._explorerState.AllItems.Any(item =>
+                            string.Equals(item.FullPath, path, StringComparison.OrdinalIgnoreCase)),
+                        RefreshExplorer = () =>
+                        {
+                            // WebDAV 목록을 보는 중에는 로컬 폴더 새로 고침으로 보기를 바꾸지 않는다.
+                            if (!window._isWebDavMode)
+                            {
+                                window._explorerSidebarController.Refresh();
+                            }
+                        },
                         HideEmptyState = () =>
                         {
                             if (window.EmptyStatePanel != null) window.EmptyStatePanel.Visibility = Visibility.Collapsed;

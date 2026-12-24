@@ -17,6 +17,8 @@ namespace Uviewer.Services
         public Action<string> LoadExplorerFolder { get; init; } = null!;
         public Action<string>? LoadExplorerFolderInBackground { get; init; }
         public Func<string, bool>? ShouldLoadExplorerFolder { get; init; }
+        public Func<string, bool>? IsFileInExplorerList { get; init; }
+        public Action? RefreshExplorer { get; init; }
         public Action? HideEmptyState { get; init; }
     }
 
@@ -275,6 +277,13 @@ namespace Uviewer.Services
 
             if (_handlers.ShouldLoadExplorerFolder?.Invoke(folderPath) == false)
             {
+                // 같은 폴더를 이미 보고 있으면 폴더를 다시 읽지 않는다.
+                // 다만 새로 생긴 파일이면 사이드바 목록에 없으므로 새로 고친다.
+                if (_handlers.IsFileInExplorerList?.Invoke(filePath) == false)
+                {
+                    _handlers.RefreshExplorer?.Invoke();
+                }
+
                 return;
             }
 
