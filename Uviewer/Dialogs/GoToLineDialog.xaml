@@ -32,20 +32,26 @@
             <TextBlock Text="1" HorizontalAlignment="Left"/>
             <TextBlock Text="{x:Bind TotalLinesText, Mode=OneTime}" HorizontalAlignment="Right"/>
         </Grid>
-        <CheckBox x:Name="ShowThumbnails" Visibility="Collapsed"
-                  Content="{x:Bind common:Strings.PageThumbnails}"
-                  Checked="ToggleThumbnails" Unchecked="ToggleThumbnails"/>
-        <Grid x:Name="ThumbnailSizePanel" Visibility="Collapsed" ColumnSpacing="8">
+        <Grid x:Name="ThumbnailOptions" Visibility="Collapsed" ColumnSpacing="16">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="Auto"/>
                 <ColumnDefinition Width="*"/>
-                <ColumnDefinition Width="28"/>
             </Grid.ColumnDefinitions>
-            <TextBlock Text="{x:Bind common:Strings.ThumbnailSizeLabel}" VerticalAlignment="Center" FontSize="12"/>
-            <Slider x:Name="SizeSlider" Grid.Column="1" Minimum="64" Maximum="180" Value="84"
-                    StepFrequency="1" SnapsTo="StepValues"
-                    AutomationProperties.Name="{x:Bind common:Strings.ThumbnailSizeLabel}"/>
-            <TextBlock x:Name="SizeValue" Grid.Column="2" VerticalAlignment="Center" TextAlignment="Right"/>
+            <CheckBox x:Name="ShowThumbnails" MinWidth="0" VerticalAlignment="Center"
+                      Content="{x:Bind common:Strings.PageThumbnails}"
+                      Checked="ToggleThumbnails" Unchecked="ToggleThumbnails"/>
+            <Grid x:Name="ThumbnailSizePanel" Grid.Column="1" Visibility="Collapsed" ColumnSpacing="8">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="28"/>
+                </Grid.ColumnDefinitions>
+                <TextBlock Text="{x:Bind common:Strings.ThumbnailSizeLabel}" VerticalAlignment="Center" FontSize="12"/>
+                <Slider x:Name="SizeSlider" Grid.Column="1" Minimum="64" Maximum="180" Value="84"
+                        StepFrequency="1" SnapsTo="StepValues"
+                        AutomationProperties.Name="{x:Bind common:Strings.ThumbnailSizeLabel}"/>
+                <TextBlock x:Name="SizeValue" Grid.Column="2" VerticalAlignment="Center" TextAlignment="Right"/>
+            </Grid>
         </Grid>
         <ScrollViewer x:Name="ThumbnailScroll" Visibility="Collapsed"
                       HorizontalScrollMode="Enabled" HorizontalScrollBarVisibility="Auto"

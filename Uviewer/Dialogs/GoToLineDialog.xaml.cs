@@ -62,7 +62,7 @@ namespace Uviewer.Dialogs
                     {
                         if (_tiles.TryGetValue(page, out var tile)) tile.Image.Source = source;
                     }, completedThumbnails);
-                ShowThumbnails.Visibility = Visibility.Visible;
+                ThumbnailOptions.Visibility = Visibility.Visible;
                 ApplyThumbnailSize();
                 SizeSlider.ValueChanged += ThumbnailSizeChanged;
                 ThumbnailCanvas.AddHandler(UIElement.PointerWheelChangedEvent,
