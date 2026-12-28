@@ -1,6 +1,10 @@
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media;
 using System;
+using System.Collections.Generic;
+using System.Runtime.CompilerServices;
+using System.Threading;
 using System.Threading.Tasks;
 using Windows.UI;
 using Uviewer.Dialogs;
@@ -11,6 +15,9 @@ namespace Uviewer.Services
     public class TextDialogService
     {
         private readonly FrameworkElement _rootElement;
+        // The viewer replaces its entry list when it opens a new document. A weak key
+        // lets old thumbnails go with that list without retaining the dialog or loader.
+        private readonly ConditionalWeakTable<List<ImageEntry>, Dictionary<int, ImageSource>> _pageThumbnails = new();
         internal Func<int>? GetPageThumbnailSize { get; set; }
         internal Action<int>? SetPageThumbnailSize { get; set; }
         internal Func<bool>? GetShowPageThumbnails { get; set; }
@@ -130,9 +137,11 @@ namespace Uviewer.Services
         }
 
         public async Task<int?> ShowGoToLineAsync(int currentLine, int totalLines, string title, Func<int, Task> navigateAsync,
-            Func<int, System.Threading.CancellationToken, Task<Microsoft.UI.Xaml.Media.ImageSource?>>? thumbnailAsync = null)
+            Func<int, CancellationToken, Task<ImageSource?>>? thumbnailAsync = null, int thumbnailCapacity = 128,
+            List<ImageEntry>? entries = null)
         {
-            var dialog = new GoToLineDialog(currentLine, totalLines, title, thumbnailAsync)
+            var completed = thumbnailAsync != null && entries != null ? _pageThumbnails.GetOrCreateValue(entries) : null;
+            var dialog = new GoToLineDialog(currentLine, totalLines, title, thumbnailAsync, thumbnailCapacity, completed)
             {
                 XamlRoot = this.XamlRoot,
                 RequestedTheme = this.RequestedTheme

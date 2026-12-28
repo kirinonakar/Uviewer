@@ -35,9 +35,8 @@ namespace Uviewer.Dialogs
 
         private int TileWidth => ThumbnailSize + 16;
         private double? _resizeCenter;
-        private readonly Func<int, CancellationToken, Task<ImageSource?>>? _thumbnailAsync;
-        private readonly SemaphoreSlim _loadSlots = new(2);
-        private readonly Dictionary<int, (Button Button, Image Image, CancellationTokenSource Cancellation)> _tiles = new();
+        private readonly Services.PageThumbnailCache<ImageSource>? _thumbnails;
+        private readonly Dictionary<int, (Button Button, Image Image)> _tiles = new();
 
         private readonly int _totalLines;
         private bool _closed;
@@ -46,7 +45,8 @@ namespace Uviewer.Dialogs
         private uint? _sliderPointerId;
 
         public GoToLineDialog(int currentLine, int totalLines, string title,
-            Func<int, CancellationToken, Task<ImageSource?>>? thumbnailAsync = null)
+            Func<int, CancellationToken, Task<ImageSource?>>? thumbnailAsync = null, int thumbnailCapacity = 128,
+            Dictionary<int, ImageSource>? completedThumbnails = null)
         {
             _totalLines = Math.Max(1, totalLines);
             DialogTitle = title;
@@ -55,9 +55,13 @@ namespace Uviewer.Dialogs
             CurrentLineText = Math.Clamp(currentLine, 1, _totalLines).ToString();
 
             this.InitializeComponent();
-            _thumbnailAsync = thumbnailAsync;
             if (thumbnailAsync != null)
             {
+                _thumbnails = new Services.PageThumbnailCache<ImageSource>(_totalLines, thumbnailCapacity,
+                    thumbnailAsync, (page, source) =>
+                    {
+                        if (_tiles.TryGetValue(page, out var tile)) tile.Image.Source = source;
+                    }, completedThumbnails);
                 ShowThumbnails.Visibility = Visibility.Visible;
                 ApplyThumbnailSize();
                 SizeSlider.ValueChanged += ThumbnailSizeChanged;
@@ -235,7 +239,7 @@ namespace Uviewer.Dialogs
 
         private void RefreshTiles()
         {
-            // Keep one extra page on either side, even for very large archives.
+            // Realize only nearby buttons. The cache can read farther ahead without creating controls.
             double left = ThumbnailScroll.HorizontalOffset;
             int first = Math.Max(1, (int)(left / TileWidth));
             int last = !_closed && ThumbnailsVisible
@@ -246,8 +250,6 @@ namespace Uviewer.Dialogs
                 if (page >= first && page <= last) continue;
                 var tile = _tiles[page];
                 _tiles.Remove(page);
-                tile.Cancellation.Cancel();
-                tile.Cancellation.Dispose();
                 ThumbnailCanvas.Children.Remove(tile.Button);
             }
 
@@ -265,33 +267,18 @@ namespace Uviewer.Dialogs
                     button.PreviewKeyDown += Thumbnail_PreviewKeyDown;
                     LayoutTile(page, button, image);
                     ThumbnailCanvas.Children.Add(button);
-                    tile = (button, image, new CancellationTokenSource());
+                    image.Source = _thumbnails?.Get(page);
+                    tile = (button, image);
                     _tiles.Add(page, tile);
-                    _ = LoadThumbnailAsync(page, image, tile.Cancellation.Token);
                 }
                 tile.Button.Style = (Style)Application.Current.Resources[
                     page == (int)PositionSlider.Value ? "AccentButtonStyle" : "DefaultButtonStyle"];
             }
-        }
 
-        private async Task LoadThumbnailAsync(int page, Image image, CancellationToken token)
-        {
-            try
-            {
-                await _loadSlots.WaitAsync(token);
-                try
-                {
-                    var source = await _thumbnailAsync!(page, token);
-                    if (!token.IsCancellationRequested) image.Source = source;
-                }
-                finally { _loadSlots.Release(); }
-            }
-            catch (OperationCanceledException) { }
-            catch (Exception ex)
-            {
-                // Keep the numbered button usable for unreadable previews.
-                System.Diagnostics.Debug.WriteLine($"Page {page} thumbnail: {ex.Message}");
-            }
+            if (last < first)
+                _thumbnails?.Stop();
+            else
+                _thumbnails?.SetViewport(first, last);
         }
 
         private void Thumbnail_PreviewKeyDown(object sender, KeyRoutedEventArgs e)
