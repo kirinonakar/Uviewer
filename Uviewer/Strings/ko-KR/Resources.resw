@@ -112,6 +112,9 @@
   <data name="PdfGoToPageTooltip" xml:space="preserve">
     <value>페이지 이동(G) - 우클릭시 검색(Ctrl+F)</value>
   </data>
+  <data name="PageThumbnails" xml:space="preserve">
+    <value>썸네일</value>
+  </data>
   <data name="GoToPageTitle" xml:space="preserve">
     <value>페이지 이동</value>
   </data>

@@ -22,6 +22,8 @@ namespace Uviewer.Services
         bool IsRegistered { get; set; }
         double ExplorerThumbnailSize { get; set; }
         bool ShowFolderThumbnails { get; set; }
+        bool ShowPageThumbnails { get; set; }
+        int PageThumbnailSize { get; set; }
         string ExternalProgramPath { get; set; }
         AppToolbarSettings ToolbarSettings { get; set; }
 

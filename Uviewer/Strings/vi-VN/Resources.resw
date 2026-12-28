@@ -112,6 +112,9 @@
   <data name="PdfGoToPageTooltip" xml:space="preserve">
     <value>Đến trang (G) - Nhấp phải để tìm kiếm (Ctrl+F)</value>
   </data>
+  <data name="PageThumbnails" xml:space="preserve">
+    <value>Hình thu nhỏ</value>
+  </data>
   <data name="GoToPageTitle" xml:space="preserve">
     <value>Đến trang</value>
   </data>

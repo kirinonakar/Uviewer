@@ -13,7 +13,11 @@
     CloseButtonText="{x:Bind common:Strings.DialogClose}"
     DefaultButton="Primary">
 
-    <StackPanel Width="300" Spacing="8">
+    <ContentDialog.Resources>
+        <x:Double x:Key="ContentDialogMaxWidth">1050</x:Double>
+    </ContentDialog.Resources>
+
+    <StackPanel x:Name="DialogPanel" Width="300" Spacing="8">
         <TextBox x:Name="InputBox"
                  InputScope="Number"
                  PlaceholderText="{x:Bind Placeholder, Mode=OneTime}"
@@ -28,5 +32,26 @@
             <TextBlock Text="1" HorizontalAlignment="Left"/>
             <TextBlock Text="{x:Bind TotalLinesText, Mode=OneTime}" HorizontalAlignment="Right"/>
         </Grid>
+        <CheckBox x:Name="ShowThumbnails" Visibility="Collapsed"
+                  Content="{x:Bind common:Strings.PageThumbnails}"
+                  Checked="ToggleThumbnails" Unchecked="ToggleThumbnails"/>
+        <Grid x:Name="ThumbnailSizePanel" Visibility="Collapsed" ColumnSpacing="8">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto"/>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="28"/>
+            </Grid.ColumnDefinitions>
+            <TextBlock Text="{x:Bind common:Strings.ThumbnailSizeLabel}" VerticalAlignment="Center" FontSize="12"/>
+            <Slider x:Name="SizeSlider" Grid.Column="1" Minimum="64" Maximum="180" Value="84"
+                    StepFrequency="1" SnapsTo="StepValues"
+                    AutomationProperties.Name="{x:Bind common:Strings.ThumbnailSizeLabel}"/>
+            <TextBlock x:Name="SizeValue" Grid.Column="2" VerticalAlignment="Center" TextAlignment="Right"/>
+        </Grid>
+        <ScrollViewer x:Name="ThumbnailScroll" Visibility="Collapsed"
+                      HorizontalScrollMode="Enabled" HorizontalScrollBarVisibility="Auto"
+                      VerticalScrollMode="Disabled" VerticalScrollBarVisibility="Disabled"
+                      SizeChanged="ThumbnailScroll_SizeChanged" ViewChanged="ThumbnailScroll_ViewChanged">
+            <Canvas x:Name="ThumbnailCanvas" Background="Transparent"/>
+        </ScrollViewer>
     </StackPanel>
 </ContentDialog>

@@ -51,6 +51,8 @@ namespace Uviewer.Services
             _host.IsRegistered = settings.IsRegistered;
             _host.ExplorerThumbnailSize = settings.ExplorerThumbnailSize;
             _host.ShowFolderThumbnails = settings.ShowFolderThumbnails;
+            _host.ShowPageThumbnails = settings.ShowPageThumbnails;
+            _host.PageThumbnailSize = settings.PageThumbnailSize;
             windowState.SidebarDefaultWidth = (int)settings.SidebarDefaultWidth;
             windowState.SidebarExpandedWidth = (int)settings.SidebarExpandedWidth;
             _host.ExternalProgramPath = settings.ExternalProgramPath;
@@ -103,6 +105,8 @@ namespace Uviewer.Services
                 IsRegistered = _host.IsRegistered,
                 ExplorerThumbnailSize = _host.ExplorerThumbnailSize,
                 ShowFolderThumbnails = _host.ShowFolderThumbnails,
+                ShowPageThumbnails = _host.ShowPageThumbnails,
+                PageThumbnailSize = _host.PageThumbnailSize,
                 SidebarDefaultWidth = windowState.SidebarDefaultWidth,
                 SidebarExpandedWidth = windowState.SidebarExpandedWidth,
                 ExternalProgramPath = _host.ExternalProgramPath,

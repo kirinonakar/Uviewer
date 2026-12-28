@@ -19,6 +19,18 @@ namespace Uviewer
                             new ReaderEpubNavigationHostAdapter(window),
                             new DocumentSearchHostAdapter(window),
                             new ReaderLibraryHostAdapter(window)));
+                    window._textDialogService.GetPageThumbnailSize = () => window._pageThumbnailSize;
+                    window._textDialogService.SetPageThumbnailSize = size =>
+                    {
+                        window._pageThumbnailSize = size;
+                        window._windowSettingsCoordinator.SaveWindowSettings();
+                    };
+                    window._textDialogService.GetShowPageThumbnails = () => window._showPageThumbnails;
+                    window._textDialogService.SetShowPageThumbnails = show =>
+                    {
+                        window._showPageThumbnails = show;
+                        window._windowSettingsCoordinator.SaveWindowSettings();
+                    };
                     window._searchOverlayService = new SearchOverlayService(
                         window._searchController.SearchCurrentDocumentAsync,
                         window._searchController.NavigateToMatchAsync,

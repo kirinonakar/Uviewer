@@ -1043,7 +1043,9 @@ namespace Uviewer
             if (currentLine < 1) currentLine = 1;
 
             var result = await _textDialogService.ShowGoToLineAsync(
-                currentLine, totalLines, title, line => GoToLine(line.ToString()));
+                currentLine, totalLines, title, line => GoToLine(line.ToString()),
+                _currentPdfDocument != null && _imageNavigationHost.PdfSession is { } pdf
+                    ? pdf.LoadThumbnailAsync : null);
             if (result.HasValue)
             {
                 await GoToLine(result.Value.ToString());
@@ -1082,7 +1084,9 @@ namespace Uviewer
             }
 
             var result = await _textDialogService.ShowGoToLineAsync(
-                currentPosition, images.Count, Strings.GoToPageTitle, NavigateAsync);
+                currentPosition, images.Count, Strings.GoToPageTitle, NavigateAsync,
+                (position, token) => PageThumbnailLoader.LoadAsync(images[position - 1],
+                    _archiveSession, _imageNavigationHost.WebDavService, token));
             if (result.HasValue)
             {
                 await NavigateAsync(result.Value);

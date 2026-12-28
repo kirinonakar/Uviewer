@@ -224,6 +224,7 @@ namespace Uviewer.Services
         private static AppSettings NormalizeSettings(AppSettings settings)
         {
             settings.LastNonMaximizedRect = NormalizeWindowRect(settings.LastNonMaximizedRect);
+            settings.PageThumbnailSize = Math.Clamp(settings.PageThumbnailSize, 64, 180);
             settings.ExplorerThumbnailSize = Math.Clamp(settings.ExplorerThumbnailSize, 64, 180);
             settings.SidebarDefaultWidth = NormalizeSidebarWidth(settings.SidebarDefaultWidth, WindowStateManager.DefaultSidebarWidth);
             settings.SidebarExpandedWidth = NormalizeSidebarWidth(settings.SidebarExpandedWidth, WindowStateManager.DefaultExpandedSidebarWidth);
@@ -295,6 +296,8 @@ namespace Uviewer.Services
                 {
                     ThumbnailSize = settings.ExplorerThumbnailSize,
                     ShowFolderThumbnails = settings.ShowFolderThumbnails,
+                    ShowPageThumbnails = settings.ShowPageThumbnails,
+                    PageThumbnailSize = settings.PageThumbnailSize,
                     SidebarVisible = settings.IsSidebarVisible,
                     Pinned = settings.IsPinned,
                     SidebarDefaultWidth = settings.SidebarDefaultWidth,
@@ -353,6 +356,8 @@ namespace Uviewer.Services
                 UnsharpRadius = imageProcessing.UnsharpRadius,
                 ExplorerThumbnailSize = explorer.ThumbnailSize,
                 ShowFolderThumbnails = explorer.ShowFolderThumbnails,
+                ShowPageThumbnails = explorer.ShowPageThumbnails,
+                PageThumbnailSize = explorer.PageThumbnailSize,
                 SidebarDefaultWidth = explorer.SidebarDefaultWidth,
                 SidebarExpandedWidth = explorer.SidebarExpandedWidth,
                 ExternalProgramPath = document.ExternalProgramPath ?? defaults.ExternalProgramPath,

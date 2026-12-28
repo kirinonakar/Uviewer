@@ -11,6 +11,10 @@ namespace Uviewer.Services
     public class TextDialogService
     {
         private readonly FrameworkElement _rootElement;
+        internal Func<int>? GetPageThumbnailSize { get; set; }
+        internal Action<int>? SetPageThumbnailSize { get; set; }
+        internal Func<bool>? GetShowPageThumbnails { get; set; }
+        internal Action<bool>? SetShowPageThumbnails { get; set; }
 
         public TextDialogService(FrameworkElement rootElement)
         {
@@ -125,13 +129,21 @@ namespace Uviewer.Services
             await dialog.PendingNavigation;
         }
 
-        public async Task<int?> ShowGoToLineAsync(int currentLine, int totalLines, string title, Func<int, Task> navigateAsync)
+        public async Task<int?> ShowGoToLineAsync(int currentLine, int totalLines, string title, Func<int, Task> navigateAsync,
+            Func<int, System.Threading.CancellationToken, Task<Microsoft.UI.Xaml.Media.ImageSource?>>? thumbnailAsync = null)
         {
-            var dialog = new GoToLineDialog(currentLine, totalLines, title)
+            var dialog = new GoToLineDialog(currentLine, totalLines, title, thumbnailAsync)
             {
                 XamlRoot = this.XamlRoot,
                 RequestedTheme = this.RequestedTheme
             };
+
+            if (thumbnailAsync != null)
+            {
+                dialog.ThumbnailSize = GetPageThumbnailSize?.Invoke() ?? 84;
+                dialog.ThumbnailsVisible = GetShowPageThumbnails?.Invoke() == true;
+                dialog.ThumbnailsToggled += show => SetShowPageThumbnails?.Invoke(show);
+            }
 
             // Serialize releases so a slower render cannot replace a later selection.
             Task navigationTask = Task.CompletedTask;
@@ -141,12 +153,15 @@ namespace Uviewer.Services
                 await navigateAsync(line);
             }
 
-            dialog.SliderPositionSelected += (_, line) =>
+            dialog.PositionSelected += (_, line) =>
             {
                 navigationTask = NavigateAfterAsync(navigationTask, line);
             };
 
             var result = await dialog.ShowAsync();
+            // Commit once on dismissal, including Close and Escape, instead of writing on every slider tick.
+            if (thumbnailAsync != null && dialog.ThumbnailSize != GetPageThumbnailSize?.Invoke())
+                SetPageThumbnailSize?.Invoke(dialog.ThumbnailSize);
             await navigationTask;
             if (result == ContentDialogResult.Primary)
             {

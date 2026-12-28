@@ -76,6 +76,8 @@ namespace Uviewer.Services
         List<ImageEntry> ImageEntries { get; set; }
         CanvasBitmap? CurrentBitmap { get; }
         PdfDocumentView? CurrentPdfDocument { get; }
+        PdfDocumentSession? PdfSession { get; }
+        WebDavService WebDavService { get; }
 
         Task AddToRecentAsync(bool immediate);
         void SyncSidebarSelection(ImageEntry entry);

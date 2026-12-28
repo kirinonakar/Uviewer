@@ -112,6 +112,9 @@
   <data name="PdfGoToPageTooltip" xml:space="preserve">
     <value>跳至頁面 (G) - 右鍵搜尋 (Ctrl+F)</value>
   </data>
+  <data name="PageThumbnails" xml:space="preserve">
+    <value>縮圖</value>
+  </data>
   <data name="GoToPageTitle" xml:space="preserve">
     <value>跳至頁面</value>
   </data>

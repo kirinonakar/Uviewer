@@ -112,6 +112,9 @@
   <data name="PdfGoToPageTooltip" xml:space="preserve">
     <value>Go to Page (G) - Right-click to search (Ctrl+F)</value>
   </data>
+  <data name="PageThumbnails" xml:space="preserve">
+    <value>Thumbnails</value>
+  </data>
   <data name="GoToPageTitle" xml:space="preserve">
     <value>Go to Page</value>
   </data>

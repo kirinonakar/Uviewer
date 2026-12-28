@@ -81,6 +81,7 @@ namespace Uviewer
         public static string FontTooltip => GetString("FontTooltip");
         public static string GoToPageTooltip => GetString("GoToPageTooltip");
         public static string PdfGoToPageTooltip => GetString("PdfGoToPageTooltip");
+        public static string PageThumbnails => GetString("PageThumbnails");
         public static string GoToPageTitle => GetString("GoToPageTitle");
         public static string SearchPlaceholder => GetString("SearchPlaceholder");
         public static string SearchPreviousTooltip => GetString("SearchPreviousTooltip");

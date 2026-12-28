@@ -112,6 +112,9 @@
   <data name="PdfGoToPageTooltip" xml:space="preserve">
     <value>ページ移動(G) - 右クリックで検索(Ctrl+F)</value>
   </data>
+  <data name="PageThumbnails" xml:space="preserve">
+    <value>サムネイル</value>
+  </data>
   <data name="GoToPageTitle" xml:space="preserve">
     <value>ページ移動</value>
   </data>

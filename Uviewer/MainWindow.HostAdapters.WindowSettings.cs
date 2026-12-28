@@ -82,6 +82,18 @@ namespace Uviewer
                 set => _window._explorerThumbnailSize = System.Math.Clamp(value, 64, 180);
             }
 
+            public int PageThumbnailSize
+            {
+                get => _window._pageThumbnailSize;
+                set => _window._pageThumbnailSize = value;
+            }
+
+            public bool ShowPageThumbnails
+            {
+                get => _window._showPageThumbnails;
+                set => _window._showPageThumbnails = value;
+            }
+
             public bool ShowFolderThumbnails
             {
                 get => _window._showFolderThumbnails;
